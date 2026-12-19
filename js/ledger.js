@@ -1,0 +1,158 @@
+/* 장부 화면: 사람별 모임통장 잔액, 충전 기록, 기간별 사용액, 식사 내역 (확정된 식사만 차감·집계) */
+(function (root) {
+  'use strict';
+
+  // 집계 로직은 화면과 분리해 두었어요. (Node에서도 테스트할 수 있게)
+  function summarize(meals, members, period) {
+    var rows = {};
+    var count = 0, sum = 0;
+    function row(name) {
+      if (!rows[name]) rows[name] = { name: name, count: 0, sum: 0 };
+      return rows[name];
+    }
+    members.forEach(row);
+    meals.forEach(function (m) {
+      if (m.status !== 'confirmed') return;
+      if (period !== 'all' && String(m.date).slice(0, 7) !== period) return;
+      count += 1;
+      sum += m.total;
+      m.checkins.forEach(function (c) {
+        var r = row(c.name);
+        r.count += 1;
+        r.sum += Number(c.amount) || 0;
+      });
+    });
+    var list = Object.keys(rows).map(function (k) { return rows[k]; })
+      .filter(function (r) { return r.count > 0 || members.indexOf(r.name) >= 0; })
+      .sort(function (a, b) { return b.sum - a.sum || b.count - a.count || (a.name < b.name ? -1 : 1); });
+    return { rows: list, mealCount: count, total: sum };
+  }
+
+  function months(meals) {
+    var set = {};
+    meals.forEach(function (m) { if (m.status === 'confirmed') set[String(m.date).slice(0, 7)] = true; });
+    return Object.keys(set).sort().reverse();
+  }
+
+  if (typeof module !== 'undefined' && module.exports) { module.exports = { summarize: summarize, months: months }; }
+  if (typeof document === 'undefined') return;
+
+  var TM = root.TM, esc = TM.esc, won = TM.won;
+  var app = document.getElementById('app');
+  var S = { data: null, period: 'all', me: TM.store.get('name') };
+
+  function balanceSection(d) {
+    var st = d.settings || {};
+    var bal = d.balances || {};
+    var rows = Object.keys(bal)
+      .filter(function (n) { return d.members.indexOf(n) >= 0 || bal[n].balance !== 0; })
+      .sort(function (a, b) { return a < b ? -1 : a > b ? 1 : 0; });
+    if (!rows.length) return '';
+    var total = rows.reduce(function (sum, n) { return sum + bal[n].balance; }, 0);
+    var me = S.me && bal[S.me] ? bal[S.me] : null;
+    var h = '<div class="card"><h2>모임통장 잔액 <span class="count">합계 ' + won(total) + '</span></h2>';
+    if (me && TM.isLow(TM.proj(me), st)) {
+      h += '<div class="banner bad">내 잔액이 ' + (TM.proj(me) < 0 ? '마이너스예요.' : '얼마 안 남았어요.') + '  <b>' + won(st.topup || 50000) + '</b>을 충전해 주세요.' + (st.note ? '<br>' + esc(st.note) : '') + '</div>';
+    }
+    h += '<ul class="list">' + rows.map(function (n) {
+      var b = bal[n];
+      var active = d.members.indexOf(n) >= 0;
+      var isLow = active && TM.isLow(TM.proj(b), st);
+      return '<li class="' + (n === S.me ? 'me' : '') + '"><div class="who">' + esc(n) + (n === S.me ? ' (나)' : '') +
+        (active ? '' : '<span class="tag">명단 제외</span>') +
+        '<div class="hint" style="margin:0;font-weight:400">충전 ' + won(b.topup) + ' · 사용 ' + won(b.used) + '</div></div>' +
+        '<div class="right"><span class="amt"' + (b.balance < 0 ? ' style="color:var(--bad)"' : '') + '>' + won(b.balance) + '</span>' +
+        (isLow ? '<span class="badge bad">충전 필요</span>' : '') + '</div></li>';
+    }).join('') + '</ul>' +
+      '<p class="hint">확정된 식사만 차감돼요. 합계는 장부상 모임통장 잔액이에요.</p>';
+
+    var tops = (d.topups || []).slice(0, 10);
+    if (tops.length) {
+      h += '<details class="meal"><summary><div class="t">충전·환급 기록</div><div class="s">최근 ' + tops.length + '건</div></summary><ul class="list">' +
+        tops.map(function (t) {
+          return '<li><div class="who">' + esc(t.name) + '<div class="hint" style="margin:0;font-weight:400">' + esc(TM.fmtDate(t.date)) +
+            (t.memo ? ' · ' + esc(t.memo) : '') + '</div></div><div class="right"><span class="amt">' + (t.amount > 0 ? '+' : '') + won(t.amount) + '</span></div></li>';
+        }).join('') + '</ul></details>';
+    }
+    return h + '</div>';
+  }
+
+  function render() {
+    var d = S.data;
+    document.getElementById('group').textContent = d.group || '식사 정산';
+    var h = '';
+
+    var pending = d.meals.filter(function (m) { return m.status === 'open' || m.status === 'closed' || m.status === 'disputed'; });
+    if (pending.length) {
+      h += '<div class="card"><h2>진행 중 <span class="count">' + pending.length + '</span></h2><ul class="list">' +
+        pending.map(function (m) {
+          var sub = m.status === 'open' ? m.checkins.length + '명 체크인 중' : won(m.total) + ' · ' + m.count + '명';
+          return '<li><div class="who">' + esc(TM.fmtDate(m.date)) + (m.place ? ' · ' + esc(m.place) : '') +
+            '<div class="hint" style="margin:0">' + esc(sub) + '</div></div><div class="right">' + TM.statusBadge(m.status) +
+            '<a class="btn ghost sm" style="text-decoration:none" href="' + esc(TM.pageUrl('checkin.html', 'm=' + encodeURIComponent(m.id))) + '">열기</a></div></li>';
+        }).join('') + '</ul></div>';
+    }
+
+    h += balanceSection(d);
+
+    var ms = months(d.meals);
+    if (ms.length && ms.indexOf(S.period) < 0 && S.period !== 'all') S.period = 'all';
+    var sum = summarize(d.meals, d.members, S.period);
+
+    h += '<div class="card"><h2>기간별 사용액</h2><div class="seg"><select id="period" aria-label="기간">' +
+      '<option value="all"' + (S.period === 'all' ? ' selected' : '') + '>전체 기간</option>' +
+      ms.map(function (p) {
+        return '<option value="' + p + '"' + (S.period === p ? ' selected' : '') + '>' + p.replace('-', '년 ') + '월</option>';
+      }).join('') + '</select></div>';
+
+    if (!sum.mealCount) {
+      h += '<div class="empty">아직 확정된 식사가 없어요.</div>';
+    } else {
+      var max = Math.max.apply(null, sum.rows.map(function (r) { return r.sum; })) || 1;
+      h += '<p class="hint" style="margin:0 0 8px">식사 ' + sum.mealCount + '번 · 모두 합쳐 ' + won(sum.total) + '</p><ul class="list">' +
+        sum.rows.map(function (r) {
+          var avg = r.count ? Math.round(r.sum / r.count) : 0;
+          return '<li class="' + (r.name === S.me ? 'me' : '') + '" style="display:block"><div class="stat-line"><div class="who">' + esc(r.name) +
+            (r.name === S.me ? ' (나)' : '') + '</div><div class="amt">' + won(r.sum) + '</div></div>' +
+            '<div class="stat-line"><span class="meta">' + r.count + '회 참석' + (r.count ? ' · 회당 평균 ' + won(avg) : '') + '</span></div>' +
+            '<div class="bar"><i style="width:' + Math.round(r.sum / max * 100) + '%"></i></div></li>';
+        }).join('') + '</ul>';
+    }
+    h += '</div>';
+
+    var done = d.meals.filter(function (m) {
+      return m.status === 'confirmed' && (S.period === 'all' || String(m.date).slice(0, 7) === S.period);
+    });
+    if (done.length) {
+      h += '<div class="card"><h2>식사 내역 <span class="count">' + done.length + '</span></h2>' + done.map(function (m) {
+        return '<details class="meal"><summary><div><div class="t">' + esc(TM.fmtDate(m.date)) + (m.place ? ' · ' + esc(m.place) : '') +
+          '</div><div class="s">' + m.count + '명 · ' + (m.treater ? esc(m.treater) + '님이 쐈어요' : '인당 ' + TM.mealPerText(m)) + '</div></div>' +
+          '<div class="amt" style="font-weight:800">' + (m.treater ? '🎉 쏨' : won(m.total)) + '</div></summary><ul class="list">' +
+          m.checkins.map(function (c) {
+            return '<li class="' + (c.name === S.me ? 'me' : '') + '"><div class="who">' + esc(c.name) +
+              '</div><div class="right"><span class="amt">' + (m.treater ? '차감 없음' : won(c.amount)) + '</span></div></li>';
+          }).join('') + '</ul></details>';
+      }).join('') + '</div>';
+    }
+
+    h += '<p class="footer-links"><a href="' + esc(TM.pageUrl('organizer.html')) + '">총무 페이지</a></p>';
+    app.innerHTML = h;
+  }
+
+  app.addEventListener('change', function (e) {
+    if (e.target.id === 'period') { S.period = e.target.value; render(); }
+  });
+
+  function start() {
+    app.innerHTML = '<div class="loading"><div class="spinner"></div>불러오는 중…</div>';
+    TM.get('ledger').then(function (d) {
+      S.data = d;
+      render();
+    }).catch(function (err) {
+      app.innerHTML = '<div class="card center"><div class="banner bad">' + esc(err.message) + '</div><button class="btn ghost" id="retry">다시 시도</button></div>';
+      document.getElementById('retry').onclick = start;
+    });
+  }
+
+  start();
+})(typeof window !== 'undefined' ? window : globalThis);
