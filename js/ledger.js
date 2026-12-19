@@ -3,11 +3,11 @@
   'use strict';
 
   // 집계 로직은 화면과 분리해 두었어요. (Node에서도 테스트할 수 있게)
-  function summarize(meals, members, period) {
+  function summarize(meals, members, period, topups) {
     var rows = {};
     var count = 0, sum = 0;
     function row(name) {
-      if (!rows[name]) rows[name] = { name: name, count: 0, sum: 0 };
+      if (!rows[name]) rows[name] = { name: name, count: 0, sum: 0, treat: 0, topups: 0 };
       return rows[name];
     }
     members.forEach(row);
@@ -15,12 +15,17 @@
       if (m.status !== 'confirmed') return;
       if (period !== 'all' && String(m.date).slice(0, 7) !== period) return;
       count += 1;
-      sum += m.total;
+      sum += (m.pay !== undefined ? m.pay : m.total) + (m.treatFrom === 'balance' ? (m.treat || 0) : 0); // 잔액으로 쏜 금액도 모임통장 사용액
+      if (m.treat > 0 && m.treater) row(m.treater).treat += m.treat; // 쏜 금액 (잔액으로 쏜 것도 포함해서 보여줌)
       m.checkins.forEach(function (c) {
         var r = row(c.name);
         r.count += 1;
         r.sum += Number(c.amount) || 0;
       });
+    });
+    (topups || []).forEach(function (t) {
+      if (!(t.amount > 0) || (period !== 'all' && String(t.date).slice(0, 7) !== period)) return;
+      row(t.name).topups += 1;
     });
     var list = Object.keys(rows).map(function (k) { return rows[k]; })
       .filter(function (r) { return r.count > 0 || members.indexOf(r.name) >= 0; })
@@ -40,6 +45,19 @@
   var TM = root.TM, esc = TM.esc, won = TM.won;
   var app = document.getElementById('app');
   var S = { data: null, period: 'all', me: TM.store.get('name') };
+
+  // 마이너스인 회원이 있으면 장부 맨 위에 며칠째인지와 충전 기한을 보여줘요. (다른 회원의 충전금을 쓰고 있다는 뜻이라서)
+  function negativeSection(d) {
+    var st = d.settings || {}, bal = d.balances || {};
+    var rows = Object.keys(bal).filter(function (n) { return d.members.indexOf(n) >= 0 && TM.proj(bal[n]) < 0; })
+      .sort(function (a, b) { return (bal[b].negDays || 0) - (bal[a].negDays || 0) || TM.proj(bal[a]) - TM.proj(bal[b]); });
+    if (!rows.length) return '';
+    return '<div class="banner bad"><b>⚠ 마이너스인 회원 ' + rows.length + '명</b> <small>(다른 회원의 충전금을 쓰고 있어요)</small><ul class="list" style="margin:6px 0 0">' +
+      rows.map(function (n) {
+        return '<li><div class="who">' + esc(n) + (n === S.me ? ' (나)' : '') + '<div class="hint" style="margin:0;font-weight:400">' + esc(TM.negText(bal[n], st)) + '</div></div>' +
+          '<div class="right"><span class="amt" style="color:var(--bad)">' + won(TM.proj(bal[n])) + '</span></div></li>';
+      }).join('') + '</ul></div>';
+  }
 
   function balanceSection(d) {
     var st = d.settings || {};
@@ -93,11 +111,12 @@
         }).join('') + '</ul></div>';
     }
 
+    h += negativeSection(d);
     h += balanceSection(d);
 
     var ms = months(d.meals);
     if (ms.length && ms.indexOf(S.period) < 0 && S.period !== 'all') S.period = 'all';
-    var sum = summarize(d.meals, d.members, S.period);
+    var sum = summarize(d.meals, d.members, S.period, d.topups);
 
     h += '<div class="card"><h2>기간별 사용액</h2><div class="seg"><select id="period" aria-label="기간">' +
       '<option value="all"' + (S.period === 'all' ? ' selected' : '') + '>전체 기간</option>' +
@@ -114,7 +133,7 @@
           var avg = r.count ? Math.round(r.sum / r.count) : 0;
           return '<li class="' + (r.name === S.me ? 'me' : '') + '" style="display:block"><div class="stat-line"><div class="who">' + esc(r.name) +
             (r.name === S.me ? ' (나)' : '') + '</div><div class="amt">' + won(r.sum) + '</div></div>' +
-            '<div class="stat-line"><span class="meta">' + r.count + '회 참석' + (r.count ? ' · 회당 평균 ' + won(avg) : '') + '</span></div>' +
+            '<div class="stat-line"><span class="meta">' + r.count + '회 참석' + (r.count ? ' · 회당 평균 ' + won(avg) : '') + ' · 충전 ' + r.topups + '회' + (r.treat > 0 ? ' · 쏜 금액 ' + won(r.treat) : '') + '</span></div>' +
             '<div class="bar"><i style="width:' + Math.round(r.sum / max * 100) + '%"></i></div></li>';
         }).join('') + '</ul>';
     }
@@ -126,11 +145,12 @@
     if (done.length) {
       h += '<div class="card"><h2>식사 내역 <span class="count">' + done.length + '</span></h2>' + done.map(function (m) {
         return '<details class="meal"><summary><div><div class="t">' + esc(TM.fmtDate(m.date)) + (m.place ? ' · ' + esc(m.place) : '') +
-          '</div><div class="s">' + m.count + '명 · ' + (m.treater ? esc(m.treater) + '님이 쐈어요' : '인당 ' + TM.mealPerText(m)) + '</div></div>' +
-          '<div class="amt" style="font-weight:800">' + (m.treater ? '🎉 쏨' : won(m.total)) + '</div></summary><ul class="list">' +
+          '</div><div class="s">' + m.count + '명 · ' + (m.treatAll ? esc(m.treater) + '님이 쐈어요' : '인당 ' + TM.mealPerText(m) + (m.treat > 0 ? ' · ' + esc(m.treater) + '님 ' + won(m.treat) + ' 쏨' + (m.treatFrom === 'balance' ? '(잔액)' : '') : '')) + '</div></div>' +
+          '<div class="amt" style="font-weight:800">' + (m.treatAll ? '🎉 쏨' : won((m.pay !== undefined ? m.pay : m.total) + (m.treatFrom === 'balance' ? (m.treat || 0) : 0))) + '</div></summary>' +
+          (TM.treatLine(m) || m.hasReceipt ? '<p class="hint" style="margin:8px 0 4px">' + (TM.treatLine(m) ? TM.treatLine(m) + ' · ' : '') + (m.hasReceipt ? '<a href="#" data-receipt="' + esc(m.id) + '">영수증 보기</a>' : '') + '</p>' : '') + '<ul class="list">' +
           m.checkins.map(function (c) {
             return '<li class="' + (c.name === S.me ? 'me' : '') + '"><div class="who">' + esc(c.name) +
-              '</div><div class="right"><span class="amt">' + (m.treater ? '차감 없음' : won(c.amount)) + '</span></div></li>';
+              '</div><div class="right"><span class="amt">' + (m.treatAll ? '차감 없음' : won(c.amount)) + '</span></div></li>';
           }).join('') + '</ul></details>';
       }).join('') + '</div>';
     }
@@ -138,6 +158,13 @@
     h += '<p class="footer-links"><a href="' + esc(TM.pageUrl('organizer.html')) + '">총무 페이지</a></p>';
     app.innerHTML = h;
   }
+
+  app.addEventListener('click', function (e) {
+    var a = e.target.closest('[data-receipt]');
+    if (!a) return;
+    e.preventDefault();
+    TM.showReceipt(a.getAttribute('data-receipt'));
+  });
 
   app.addEventListener('change', function (e) {
     if (e.target.id === 'period') { S.period = e.target.value; render(); }

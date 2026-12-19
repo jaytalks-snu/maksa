@@ -49,7 +49,8 @@
 
   function summaryCard(m) {
     return '<div class="card"><h2>이번 식사 <span class="count">총 ' + won(m.total) + ' · ' + m.count + '명</span></h2>' +
-      '<p class="hint" style="margin:0 0 6px">인당 ' + TM.mealPerText(m) + '</p>' + listHtml(m) + '</div>';
+      (TM.treatLine(m) ? '<p class="hint" style="margin:0 0 6px">' + TM.treatLine(m) + '</p>' : '') +
+      '<p class="hint" style="margin:0 0 6px">' + (m.pay > 0 ? '인당 ' + TM.mealPerText(m) : '나눌 금액 없음') + (m.hasReceipt ? ' · <a href="#" data-act="show-receipt">영수증 보기</a>' : '') + '</p>' + listHtml(m) + '</div>';
   }
 
   function identifyCard(m) {
@@ -65,6 +66,7 @@
 
   function myAmountCard(m, mine) {
     var note = m.status === 'confirmed' ? '모임통장 잔액에서 차감됐어요.' : '확정되면 모임통장 잔액에서 차감돼요.';
+    if (m.treatFrom === 'balance' && m.treater === mine.name) note += ' (내 몫 + 내가 쏜 ' + won(m.treat) + ' 포함)';
     return '<div class="card"><div class="amount-box"><div class="label">내가 낼 금액</div>' +
       '<div class="big">' + Number(mine.amount).toLocaleString('ko-KR') + '<small>원</small></div>' +
       '<div class="note">' + note + '</div></div></div>';
@@ -161,10 +163,10 @@
 
   function viewConfirmed(m) {
     var mine = myCk(m);
-    if (m.treater) {
+    if (m.treatAll) {
       var th = '<div class="banner ok"><b>🎉 ' + esc(m.treater) + '님이 쐈어요!</b> 모임통장에서는 차감되지 않아요.</div>';
       if (mine) th += balanceCard(m, mine);
-      th += '<div class="card"><h2>이번 식사 <span class="count">' + m.count + '명</span></h2><div class="chips">' +
+      th += '<div class="card"><h2>이번 식사 <span class="count">' + m.count + '명</span></h2>' + (m.hasReceipt ? '<p class="hint" style="margin:0 0 6px"><a href="#" data-act="show-receipt">영수증 보기</a></p>' : '') + '<div class="chips">' +
         m.checkins.map(function (c) { return '<span class="chip' + (c.name === S.me ? ' me' : '') + '">' + esc(c.name) + '</span>'; }).join('') + '</div></div>';
       return th + '<p class="footer-links"><a href="' + esc(TM.pageUrl('ledger.html')) + '">전체 장부 보기</a></p>';
     }
@@ -219,6 +221,8 @@
     e.preventDefault();
     if (UI.busy) return;
     var a = b.getAttribute('data-act');
+
+    if (a === 'show-receipt') { TM.showReceipt(mealId); return; }
 
     if (a === 'checkin') {
       var sel = document.getElementById('pick');

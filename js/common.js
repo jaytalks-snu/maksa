@@ -66,7 +66,69 @@
 
   // 저장된 식사의 인당 금액 표시 (총액·인원·인당 기준 내림값에서 나머지를 되짚어 계산)
   TM.mealPerText = function (m) {
-    return TM.perPersonText({ perPerson: m.perPerson, remainder: m.total - m.perPerson * m.count });
+    var pay = m.pay !== undefined ? m.pay : m.total;
+    return TM.perPersonText({ perPerson: m.perPerson, remainder: pay - m.perPerson * m.count });
+  };
+
+  // 영수증 총액과 쏜 금액 안내 한 줄. 쏜 금액이 없으면 빈 문자열
+  TM.treatLine = function (m) {
+    if (!m || !(m.treat > 0)) return '';
+    if (m.treatFrom === 'balance') {
+      return '영수증 ' + TM.won(m.total) + ' 중 ' + TM.esc(m.treater || '누군가') + '님이 ' + TM.won(m.treat) + ' 쏨 (그 분 잔액에서 차감)' + (m.pay > 0 ? ' → 나머지 ' + TM.won(m.pay) + '은 참석자가 나눔' : '');
+    }
+    return '영수증 ' + TM.won(m.total) + ' 중 ' + TM.esc(m.treater || '누군가') + '님이 ' + TM.won(m.treat) + ' 쏨 → 나눈 금액 ' + TM.won(m.pay);
+  };
+
+  // ───────── 영수증 사진 ─────────
+  // 폰으로 찍은 큰 사진을 가로·세로 1400px 이하 JPEG으로 줄여서 올립니다. (보통 200~400KB)
+  TM.compressImage = function (file) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onerror = function () { reject(new Error('사진을 읽지 못했어요.')); };
+      reader.onload = function () {
+        var img = new Image();
+        img.onerror = function () { reject(new Error('사진을 열지 못했어요. 다른 사진을 선택해주세요.')); };
+        img.onload = function () {
+          var max = 1400, w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+          var k = Math.min(1, max / Math.max(w, h));
+          var c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(w * k));
+          c.height = Math.max(1, Math.round(h * k));
+          var ctx = c.getContext('2d');
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(0, 0, c.width, c.height);
+          ctx.drawImage(img, 0, 0, c.width, c.height);
+          resolve(c.toDataURL('image/jpeg', 0.72));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
+  // 영수증 사진을 화면 위에 크게 보여줍니다. 아무 데나 누르면 닫혀요.
+  TM.showReceipt = function (mealId) {
+    var ov = document.createElement('div');
+    ov.className = 'receipt-ov';
+    ov.innerHTML = '<div class="receipt-box"><p class="hint" style="color:#fff;margin:0 0 8px">영수증을 불러오는 중…</p></div>';
+    ov.addEventListener('click', function () { ov.remove(); });
+    document.body.appendChild(ov);
+    return TM.get('receipt', { id: mealId }).then(function (res) {
+      var box = ov.querySelector('.receipt-box');
+      var im = document.createElement('img');
+      im.alt = '영수증';
+      im.src = res.image;
+      box.innerHTML = '';
+      box.appendChild(im);
+      var p = document.createElement('p');
+      p.className = 'hint';
+      p.style.cssText = 'color:#fff;margin:8px 0 0;text-align:center';
+      p.textContent = '아무 곳이나 누르면 닫혀요.';
+      box.appendChild(p);
+    }).catch(function (e) {
+      ov.remove();
+      TM.toast(e.message || '영수증을 불러오지 못했어요.', true);
+    });
   };
 
   // (예상) 잔액이 충전 경고 기준 미만인지. 기준은 서버가 계산한 alertAt (없으면 설정한 low)
@@ -79,6 +141,44 @@
   // 승인 대기분까지 뺀 예상 잔액
   TM.proj = function (b) {
     return b ? (b.projected !== undefined ? b.projected : b.balance) : 0;
+  };
+
+  // 마이너스 마감 모드: block(차단) · grace(유예) · allow(허용). 옛 서버 응답(block 만 있음)도 처리
+  TM.negMode = function (st) {
+    st = st || {};
+    return st.negMode || (st.block === false ? 'allow' : 'block');
+  };
+
+  // 이 식사로 잔액이 마이너스가 되는 사람을 서버와 같은 규칙으로 나눕니다.
+  //  hard: 마감을 막는 사람 (reason: limit=한도 초과 / overdue=충전 기한 지남 / block=차단)
+  //  soft: 경고만 하는 사람 (허용 모드, 또는 유예 한도 안)
+  TM.shortfalls = function (amounts, bal, st) {
+    var mode = TM.negMode(st), hard = [], soft = [];
+    var limit = mode === 'grace' ? Number((st && st.negLimit) || 0) : 0;
+    var graceDays = Number((st && st.graceDays) || 7);
+    Object.keys(amounts).forEach(function (n) {
+      var b = (bal || {})[n], p = TM.proj(b), amt = amounts[n], after = p - amt;
+      if (after >= 0) return;
+      var item = { name: n, proj: p, amount: amt, after: after, negDays: (b && b.negDays) || 0 };
+      if (mode === 'grace') {
+        if (after < -limit) { item.reason = 'limit'; item.limit = limit; hard.push(item); }
+        else if (p < 0 && item.negDays > graceDays) { item.reason = 'overdue'; hard.push(item); }
+        else soft.push(item);
+      } else if (mode === 'block') { item.reason = 'block'; hard.push(item); }
+      else soft.push(item);
+    });
+    return { hard: hard, soft: soft };
+  };
+
+  // 마이너스인 사람의 상태 한 줄: '3일째 · 충전 기한 4일 남음' (유예 모드일 때만 기한 표시)
+  TM.negText = function (b, st) {
+    if (!b || !(TM.proj(b) < 0)) return '';
+    var d = b.negDays || 0, t = d + '일째';
+    if (TM.negMode(st) === 'grace') {
+      var left = Number((st && st.graceDays) || 7) - d;
+      t += left > 0 ? ' · 충전 기한 ' + left + '일 남음' : ' · 충전 기한 지남';
+    }
+    return t;
   };
 
   // 지금 예상 잔액으로 몇 번 더 식사할 수 있는지 (한 번 식사 금액을 모르면 null)
