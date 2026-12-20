@@ -241,3 +241,14 @@ details.meal .list { margin-top: 8px; }
 .opt { border: 1px solid var(--line, #d5ddd3); border-radius: 12px; padding: 4px 12px 12px; margin-top: 12px; }
 .opt > summary { cursor: pointer; font-weight: 700; padding: 8px 0; list-style: none; }
 .opt > summary::-webkit-details-marker { display: none; }
+
+/* 영수증 보기 링크: 눈에 띄는 작은 버튼 모양 */
+a[data-receipt], a[data-act="show-receipt"] {
+  display: inline-block; padding: 3px 11px; border-radius: 999px;
+  background: var(--court-2); color: #fff; font-weight: 700; font-size: 13px;
+  text-decoration: none; line-height: 1.5;
+}
+a[data-receipt]:active, a[data-act="show-receipt"]:active { opacity: .8; }
+@media (prefers-color-scheme: dark) {
+  a[data-receipt], a[data-act="show-receipt"] { background: var(--ball); color: #1b2a24; }
+}
