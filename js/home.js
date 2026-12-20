@@ -5,7 +5,7 @@
   var el = document.getElementById('mine');
   if (!el) return;
   var esc = TM.esc, won = TM.won;
-  var S = { data: null, err: '', busy: false, email: '', phone: '', editing: false, sending: false, hist: false, histAll: false };
+  var S = { data: null, err: '', busy: false, email: '', phone: '', editing: false, sending: false, hist: false, histAll: false, histOpen: {}, histPeriod: 'all' };
 
   function pickCard(d) {
     var names = (d.members || []).slice().sort();
@@ -52,7 +52,7 @@
       if (!c) return;
       if (m.status === 'confirmed') {
         ev.push({ kind: 'meal', at: ts(m.confirmedAt || m.closedAt, m.date), ord: 1, date: m.date, amt: -(Number(c.amount) || 0),
-          place: m.place || '', total: m.total, count: m.count, treat: m.treat, id: m.id });
+          place: m.place || '', total: m.total, count: m.count, treat: m.treat, id: m.id, m: m });
       } else if (m.status === 'closed' || m.status === 'disputed') {
         waiting.push({ date: m.date, place: m.place || '', amt: Number(c.amount) || 0, id: m.id });
       }
@@ -65,6 +65,41 @@
       if (e.kind === 'topup') topup += e.amt; else used += -e.amt;
     });
     return { rows: ev.slice().reverse(), waiting: waiting, topup: topup, used: used, bal: bal, min: min };
+  }
+
+
+  // 쏜 사람 표시: 내 몫이 왜 줄었는지/내가 쐈는지 알려줘요
+  function treatTag(m, me) {
+    if (!(Number(m.treat) > 0)) return '';
+    if (m.treatFrom === 'balance') return '🎁 모임통장 잔액으로 ' + won(m.treat) + ' 쏨 (참석자 몫에 포함)';
+    if (m.treater === me) return '🎁 내가 ' + won(m.treat) + ' 쐈어요 (본인 카드로 낸 금액, 내 잔액에서는 빠지지 않아요)';
+    if (m.treater) return '🎁 ' + esc(m.treater) + '님이 ' + won(m.treat) + ' 쏴서 내 몫이 줄었어요';
+    return '🎁 ' + won(m.treat) + ' 쏨';
+  }
+
+  // 식사를 눌렀을 때: 같이 낸 사람과 각자 몫, 영수증
+  function mealDetail(m, me) {
+    var cks = (m.checkins || []).filter(function (c) { return c.amount !== null && c.amount !== undefined; });
+    var sum = cks.reduce(function (t, c) { return t + (Number(c.amount) || 0); }, 0);
+    var h = '<div style="margin:8px 0 2px;padding:8px 10px;border-radius:10px;background:var(--bg-soft,rgba(128,128,128,.08))">' +
+      '<div class="hint" style="margin:0 0 6px">같이 낸 사람 ' + cks.length + '명 · 나눈 금액 ' + won(sum) + (m.treat > 0 ? ' (총 ' + won(m.total) + ' 중 ' + won(m.treat) + ' 쏨)' : '') + '</div>' +
+      '<div style="display:flex;flex-wrap:wrap;gap:4px 12px">' +
+      cks.map(function (c) { return '<span' + (c.name === me ? ' style="font-weight:700"' : '') + '>' + esc(c.name) + ' ' + won(c.amount) + '</span>'; }).join('') + '</div>';
+    if (m.hasReceipt) h += '<div class="btn-row" style="margin-top:8px"><button class="btn ghost sm" data-act="hist-receipt" data-id="' + esc(m.id) + '">영수증 보기</button></div>';
+    return h + '</div>';
+  }
+
+  // 기간별 요약: 내 것만 보여요 (이번 달 / 올해 / 전체)
+  function periodBox(rows, d) {
+    var now = String(d.serverNow || '').slice(0, 10) || new Date().toISOString().slice(0, 10);
+    var key = S.histPeriod === 'month' ? now.slice(0, 7) : S.histPeriod === 'year' ? now.slice(0, 4) : '';
+    var sel = rows.filter(function (e) { return !key || String(e.date || '').indexOf(key) === 0; });
+    var meals = sel.filter(function (e) { return e.kind === 'meal'; });
+    var used = meals.reduce(function (t, e) { return t - e.amt; }, 0);
+    var top = sel.filter(function (e) { return e.kind === 'topup'; }).reduce(function (t, e) { return t + e.amt; }, 0);
+    var btn = function (k, label) { return '<button class="btn ' + (S.histPeriod === k ? '' : 'ghost ') + 'sm" data-act="hist-period" data-p="' + k + '">' + label + '</button>'; };
+    return '<div style="margin:0 0 10px"><div class="btn-row" style="margin:0 0 6px">' + btn('month', '이번 달') + btn('year', '올해') + btn('all', '전체') + '</div>' +
+      '<p class="hint" style="margin:0">참석 ' + meals.length + '번 · 식사비 ' + won(used) + (meals.length ? ' (한 번에 평균 ' + won(Math.round(used / meals.length)) + ')' : '') + ' · 충전 ' + won(top) + '</p></div>';
   }
 
   function histCard(d, me) {
@@ -88,19 +123,26 @@
       }).join(', ') + ' (확정되면 아래에 들어가요)</p>';
     }
     if (!H.rows.length) return h + '<p class="hint" style="margin:0">아직 기록이 없어요.</p>' + histClose() + '</div>';
+    h += periodBox(H.rows, d);
     var rows = S.histAll ? H.rows : H.rows.slice(0, 30);
     h += '<ul class="list">' + rows.map(function (e) {
-      var title, sub;
+      var title, sub, open = false, tag = '', extra = '';
       if (e.kind === 'topup') {
         title = e.amt >= 0 ? '충전' : '환급';
         sub = esc(TM.fmtDate(e.date)) + (e.memo ? ' · ' + esc(e.memo) : '');
       } else {
-        title = '식사' + (e.place ? ' · ' + esc(e.place) : '');
-        sub = esc(TM.fmtDate(e.date)) + ' · 총 ' + won(e.total) + ' · ' + e.count + '명' + (e.treat > 0 ? ' · 쏨 포함' : '');
+        var m = e.m;
+        open = !!S.histOpen[e.id];
+        title = '식사' + (e.place ? ' · ' + esc(e.place) : '') + ' <span class="hint" style="margin:0;font-weight:400">' + (open ? '▲' : '▼ 자세히') + '</span>';
+        sub = esc(TM.fmtDate(e.date)) + ' · 총 ' + won(e.total) + ' · ' + e.count + '명';
+        tag = treatTag(m, me);
+        if (open) extra = mealDetail(m, me);
       }
-      return '<li><div class="who">' + title + '<div class="hint" style="margin:0;font-weight:400">' + sub + '</div></div>' +
+      var li = '<li style="display:block"' + (e.kind === 'meal' ? ' data-act="hist-meal" data-id="' + esc(e.id) + '" role="button" tabindex="0"' : '') + '>' +
+        '<div class="stat-line" style="align-items:flex-start"><div class="who">' + title + '<div class="hint" style="margin:0;font-weight:400">' + sub + '</div></div>' +
         '<div class="right"><span class="amt" style="' + (e.amt < 0 ? '' : 'color:var(--ok)') + '">' + (e.amt >= 0 ? '+' : '−') + won(Math.abs(e.amt)) + '</span>' +
-        '<div class="hint" style="margin:0;text-align:right">잔액 ' + won(e.bal) + '</div></div></li>';
+        '<div class="hint" style="margin:0;text-align:right">잔액 ' + won(e.bal) + '</div></div></div>' + (tag ? '<div class="hint" style="margin:4px 0 0">' + tag + '</div>' : '') + extra + '</li>';
+      return li;
     }).join('') + '</ul>';
     if (H.rows.length > 30 && !S.histAll) h += '<div class="btn-row"><button class="btn ghost" data-act="hist-all">전체 보기 (' + H.rows.length + '건)</button></div>';
     return h + histClose() + '</div>';
@@ -192,8 +234,11 @@
     } else if (act === 'hist-open') { S.hist = true; render();
     } else if (act === 'hist-close') { S.hist = false; S.histAll = false; render();
     } else if (act === 'hist-all') { S.histAll = true; render();
+    } else if (act === 'hist-meal') { var hid = b.getAttribute('data-id'); S.histOpen[hid] = !S.histOpen[hid]; render();
+    } else if (act === 'hist-period') { S.histPeriod = b.getAttribute('data-p'); render();
+    } else if (act === 'hist-receipt') { e.stopPropagation(); TM.showReceipt(b.getAttribute('data-id'));
     } else if (act === 'notme') {
-      TM.store.del('name'); S.hist = false; S.histAll = false;
+      TM.store.del('name'); S.hist = false; S.histAll = false; S.histOpen = {};
       S.email = ''; S.phone = ''; S.editing = false;
       render();
     } else if (act === 'recontact') {
