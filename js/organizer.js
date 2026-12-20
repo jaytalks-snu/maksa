@@ -193,9 +193,10 @@
         var isLow = r.active && TM.isLow(TM.proj(r.b), st);
         var left = TM.mealsLeft(TM.proj(r.b), st);
         var badge = isLow ? '<span class="badge bad">' + (TM.proj(r.b) < 0 ? '마이너스' + (r.b.negDays ? ' ' + r.b.negDays + '일째' : '') : '충전 필요') + (left !== null ? ' · ' + left + '회분' : '') + '</span>' : '';
-        var acts = badge + (r.b.pending ? '<span class="hint">대기 ' + won(r.b.pending) + '</span>' : '') +
+        var acts = badge +
           (isLow ? '<button class="btn ghost sm" data-act="nudge" data-name="' + esc(r.name) + '">독촉 보내기</button>' : '') +
-          (isAdmin() ? '<button class="btn ghost sm" data-act="fill-topup" data-name="' + esc(r.name) + '">충전</button>' : '');
+          (isAdmin() ? '<button class="btn ghost sm" data-act="fill-topup" data-name="' + esc(r.name) + '">충전</button>' : '') +
+          (r.b.pending ? '<span class="hint" style="margin-left:auto">대기 ' + won(r.b.pending) + '</span>' : '');
         // 두 줄: 윗줄은 이름과 잔액, 아랫줄은 상태와 버튼 (좁은 화면에서도 이름이 잘리지 않게)
         return '<li style="display:block"><div class="stat-line" style="align-items:center"><div class="who">' + esc(r.name) + (r.active ? '' : '<span class="tag">명단 제외</span>') + '</div>' +
           '<span class="amt"' + (r.b.balance < 0 ? ' style="color:var(--bad)"' : '') + '>' + won(r.b.balance) + '</span></div>' +
