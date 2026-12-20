@@ -5,7 +5,7 @@
   var el = document.getElementById('mine');
   if (!el) return;
   var esc = TM.esc, won = TM.won;
-  var S = { data: null, err: '', busy: false, email: '', phone: '', editing: false, sending: false };
+  var S = { data: null, err: '', busy: false, email: '', phone: '', editing: false, sending: false, hist: false, histAll: false };
 
   function pickCard(d) {
     var names = (d.members || []).slice().sort();
@@ -31,6 +31,81 @@
       '<label class="field" for="mine-phone">휴대폰 번호</label><input type="tel" id="mine-phone" inputmode="tel" autocomplete="tel" placeholder="010-1234-5678" value="' + esc(S.phone) + '">' +
       '<div class="btn-row"><button class="btn" data-act="req-contact">등록 신청</button></div></div>';
   }
+
+
+  // ───────── 내 거래내역: 내 충전과 내가 참석한 식사만 시간순으로, 그때그때의 잔액과 함께 보여줘요 ─────────
+  function ts(str, fallbackDate) {
+    var t = Date.parse(str || '');
+    if (!isFinite(t)) t = Date.parse((fallbackDate || '1970-01-01') + 'T00:00:00+09:00');
+    return isFinite(t) ? t : 0;
+  }
+
+  function buildHistory(d, me) {
+    var ev = [];
+    (d.topups || []).forEach(function (t) {
+      if (t.name !== me) return;
+      ev.push({ kind: 'topup', at: ts('', t.date), ord: 0, date: t.date, amt: Number(t.amount) || 0, memo: t.memo || '' });
+    });
+    var waiting = [];
+    (d.meals || []).forEach(function (m) {
+      var c = (m.checkins || []).filter(function (x) { return x.name === me && x.amount !== null && x.amount !== undefined; })[0];
+      if (!c) return;
+      if (m.status === 'confirmed') {
+        ev.push({ kind: 'meal', at: ts(m.confirmedAt || m.closedAt, m.date), ord: 1, date: m.date, amt: -(Number(c.amount) || 0),
+          place: m.place || '', total: m.total, count: m.count, treat: m.treat, id: m.id });
+      } else if (m.status === 'closed' || m.status === 'disputed') {
+        waiting.push({ date: m.date, place: m.place || '', amt: Number(c.amount) || 0, id: m.id });
+      }
+    });
+    ev.sort(function (a, b) { return a.at - b.at || a.ord - b.ord; });
+    var bal = 0, min = 0, topup = 0, used = 0;
+    ev.forEach(function (e) {
+      bal += e.amt; e.bal = bal;
+      if (bal < min) min = bal;
+      if (e.kind === 'topup') topup += e.amt; else used += -e.amt;
+    });
+    return { rows: ev.slice().reverse(), waiting: waiting, topup: topup, used: used, bal: bal, min: min };
+  }
+
+  function histCard(d, me) {
+    var b = (d.balances || {})[me] || { balance: 0 };
+    var h = '<div class="card"><h2>내 거래내역</h2>';
+    if (!S.hist) {
+      return h + '<p class="hint" style="margin:0 0 8px">내 충전과, 내가 참석해서 내 몫이 차감된 식사만 보여요. 다른 사람의 식사 때문에 내 잔액이 줄지 않았는지 직접 확인해 보세요.</p>' +
+        '<div class="btn-row"><button class="btn ghost" data-act="hist-open">내 거래내역 보기</button></div></div>';
+    }
+    var H = buildHistory(d, me);
+    var okSum = H.topup - H.used === Number(b.balance || 0);
+    h += '<div class="banner ' + (okSum ? 'ok' : 'warn') + '" style="margin:0 0 8px">' +
+      '충전 합계 ' + won(H.topup) + ' − 식사 합계 ' + won(H.used) + ' = <b>' + won(H.topup - H.used) + '</b>' +
+      (okSum ? ' (내 잔액과 같아요 ✓)' : ' · 내 잔액 ' + won(b.balance) + '과 달라요. 관리자에게 알려주세요.') + '</div>';
+    h += '<p class="hint" style="margin:0 0 8px">' + (H.min < 0
+      ? '마이너스였던 적이 있어요 (가장 낮았을 때 ' + won(H.min) + ').'
+      : '한 번도 마이너스가 된 적이 없어요. 내 충전금은 내가 참석한 식사에만 쓰였어요.') + '</p>';
+    if (H.waiting.length) {
+      h += '<p class="hint" style="margin:0 0 6px">승인·확정을 기다리는 식사 ' + H.waiting.map(function (w) {
+        return esc(TM.fmtDate(w.date)) + (w.place ? ' ' + esc(w.place) : '') + ' ' + won(w.amt);
+      }).join(', ') + ' (확정되면 아래에 들어가요)</p>';
+    }
+    if (!H.rows.length) return h + '<p class="hint" style="margin:0">아직 기록이 없어요.</p>' + histClose() + '</div>';
+    var rows = S.histAll ? H.rows : H.rows.slice(0, 30);
+    h += '<ul class="list">' + rows.map(function (e) {
+      var title, sub;
+      if (e.kind === 'topup') {
+        title = e.amt >= 0 ? '충전' : '환급';
+        sub = esc(TM.fmtDate(e.date)) + (e.memo ? ' · ' + esc(e.memo) : '');
+      } else {
+        title = '식사' + (e.place ? ' · ' + esc(e.place) : '');
+        sub = esc(TM.fmtDate(e.date)) + ' · 총 ' + won(e.total) + ' · ' + e.count + '명' + (e.treat > 0 ? ' · 쏨 포함' : '');
+      }
+      return '<li><div class="who">' + title + '<div class="hint" style="margin:0;font-weight:400">' + sub + '</div></div>' +
+        '<div class="right"><span class="amt" style="' + (e.amt < 0 ? '' : 'color:var(--ok)') + '">' + (e.amt >= 0 ? '+' : '−') + won(Math.abs(e.amt)) + '</span>' +
+        '<div class="hint" style="margin:0;text-align:right">잔액 ' + won(e.bal) + '</div></div></li>';
+    }).join('') + '</ul>';
+    if (H.rows.length > 30 && !S.histAll) h += '<div class="btn-row"><button class="btn ghost" data-act="hist-all">전체 보기 (' + H.rows.length + '건)</button></div>';
+    return h + histClose() + '</div>';
+  }
+  function histClose() { return '<p class="footer-links" style="margin:10px 0 0"><a href="#" data-act="hist-close">접기</a></p>'; }
 
   function meCard(d, me) {
     var st = d.settings || {};
@@ -85,7 +160,7 @@
     }
     var me = TM.store.get('name');
     if (!me || (d.members || []).indexOf(me) < 0) { el.innerHTML = pickCard(d); return; }
-    el.innerHTML = meCard(d, me) + contactCard(d, me);
+    el.innerHTML = meCard(d, me) + histCard(d, me) + contactCard(d, me);
   }
 
   function load() {
@@ -114,8 +189,11 @@
       if (!confirm(v + '님이 맞나요?')) return; // 다른 사람 이름을 잘못 누르는 실수를 막아요
       TM.store.set('name', v);
       render();
+    } else if (act === 'hist-open') { S.hist = true; render();
+    } else if (act === 'hist-close') { S.hist = false; S.histAll = false; render();
+    } else if (act === 'hist-all') { S.histAll = true; render();
     } else if (act === 'notme') {
-      TM.store.del('name');
+      TM.store.del('name'); S.hist = false; S.histAll = false;
       S.email = ''; S.phone = ''; S.editing = false;
       render();
     } else if (act === 'recontact') {
