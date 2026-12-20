@@ -273,7 +273,8 @@ a[data-receipt]:active, a[data-act="show-receipt"]:active { opacity: .8; }
 
 /* 잔액표: 이름·잔액 윗줄, 상태·버튼 아랫줄 */
 .row-act { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 6px; }
-.row-act .hint { margin: 0; }
+.row-act { gap: 6px; flex-wrap: wrap; }
+.row-act .hint { margin: 0 0 0 auto; font-size: 12.5px; white-space: nowrap; }
 .stat-line .who { white-space: normal; overflow: visible; }
 
 /* 처리 중: 맨 위에 움직이는 줄을 보여 주고, 누른 버튼은 잠깐 잠가요 */
