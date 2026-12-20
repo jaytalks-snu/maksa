@@ -70,7 +70,7 @@
         var saved = TM.store.get('active');
         var keep = d.meals.filter(function (m) { return m.id === saved && m.status !== 'cancelled'; })[0];
         // 총무는 직전에 보던 진행 중인 식사로 바로 이어서 들어가요. 관리자는 항상 홈(목록)에서 시작해요. (충전·명단·카드 관리가 홈에 있어서)
-        if (un.length && !isAdmin() && keep && !isFinal(keep)) { S.mode = 'meal'; S.activeId = keep.id; prefill(active()); }
+        if (un.length && !isAdmin() && keep && !isFinal(keep)) { S.mode = 'meal'; S.activeId = keep.id; prefill(active()); try { history.replaceState({ tm: 'home' }, ''); } catch (e) {} pushMealState(); }
       }
       var sig = JSON.stringify(d.meals) + '|' + d.members.join(',') + '|' + (S.contacts || []).map(function (c) { return c.name + c.state + c.reqAt + c.phone; }).join(',');
       var changed = sig !== S.sig;
@@ -740,9 +740,22 @@
     location.href = TM.pageUrl('index.html');
   }
 
+  // ── 폰의 뒤로가기: 식사 화면에 들어갈 때 기록 한 칸을 쌓아서, 뒤로가기를 누르면 목록으로 돌아오게 해요.
+  function inMealState() { return !!(window.history && history.state && history.state.tm === 'meal'); }
+  function pushMealState() {
+    try { if (window.history && history.pushState && !inMealState()) history.pushState({ tm: 'meal' }, ''); } catch (e) { /* 기록을 못 쌓아도 앱은 그대로 써요 */ }
+  }
+  function popMealState() { // 화면만 목록으로 바뀐 경우, 쌓아 둔 기록 한 칸도 같이 정리
+    try { if (inMealState()) history.back(); } catch (e) { /* ignore */ }
+  }
+  window.addEventListener('popstate', function () {
+    if (S.mode === 'meal') { S.mode = 'home'; render(); window.scrollTo(0, 0); }
+  });
+
   function openMeal(id) {
     S.activeId = id;
     S.mode = 'meal';
+    pushMealState();
     TM.store.set('active', id);
     prefill(active());
     render();
@@ -777,7 +790,7 @@
         break;
       }
       case 'logout': leave(); break;
-      case 'home': S.mode = 'home'; render(); break;
+      case 'home': S.mode = 'home'; render(); popMealState(); break;
       case 'open-meal': openMeal(b.getAttribute('data-id')); break;
 
       case 'create':
@@ -917,7 +930,7 @@
       case 'cancel':
         if (!confirm('이 식사를 취소할까요? 장부에서도 빠져요.')) return;
         run(pinPost('cancelMeal', { mealId: m.id }), '취소했어요.').then(function () {
-          S.mode = 'home'; S.activeId = ''; TM.store.del('active'); render();
+          S.mode = 'home'; S.activeId = ''; TM.store.del('active'); render(); popMealState();
         });
         break;
 
@@ -1159,6 +1172,7 @@
   }
 
   function start() {
+    try { if (inMealState()) history.replaceState({ tm: 'home' }, ''); } catch (e) { /* ignore */ } // 새로고침 뒤에는 목록에서 시작해요
     if (!S.pin) { render(); return; }
     document.body.classList.add('working');
     var pre = TM.get('ledger'); pre.catch(function () {});
