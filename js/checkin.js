@@ -216,13 +216,19 @@
   function act(promise, okMsg) {
     UI.busy = true;
     document.body.classList.add('working');
+    var btn = UI.btn, label = btn ? btn.textContent : '';
+    if (btn) { btn.disabled = true; btn.textContent = '처리 중…'; }
+    UI.btn = null;
     return promise.then(function (res) {
       if (okMsg) TM.toast(okMsg);
       if (res.balances) S.balances = res.balances;
       setMeal(res.meal, true);
     }).catch(function (err) {
       TM.toast(err.message, true);
-    }).finally(function () { UI.busy = false; document.body.classList.remove('working'); });
+    }).finally(function () {
+      UI.busy = false; document.body.classList.remove('working');
+      if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = label; }
+    });
   }
 
   app.addEventListener('click', function (e) {
@@ -231,6 +237,7 @@
     e.preventDefault();
     if (UI.busy) return;
     var a = b.getAttribute('data-act');
+    if (b.tagName === 'BUTTON') UI.btn = b;
 
     if (a === 'show-receipt') { TM.showReceipt(mealId); return; }
 

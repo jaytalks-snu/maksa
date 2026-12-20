@@ -61,7 +61,7 @@
 
   function load(opts) {
     var wantContacts = !(opts && opts.contacts === false) || !S.contacts;
-    return Promise.all([TM.get('ledger'), wantContacts ? loadContacts() : Promise.resolve()]).then(function (arr) {
+    return Promise.all([opts && opts.ledger ? opts.ledger : TM.get('ledger'), wantContacts ? loadContacts() : Promise.resolve()]).then(function (arr) {
       var d = arr[0];
       var firstLoad = !S.data;
       S.data = d;
@@ -92,6 +92,7 @@
     UI.total = m.total ? String(m.total) : '';
     UI.treat = m.treat > 0 ? String(m.treat) : '';
     UI.treater = m.treat > 0 ? (m.treater || '') : '';
+    UI.treaterOther = false;
     UI.treatFrom = m.treat > 0 && m.treatFrom === 'balance' ? 'balance' : 'own';
     UI.card = m.payer ? PAID : (m.card || '');
     UI.payer = m.payer || '';
@@ -418,6 +419,21 @@
     }).join('') + '</ul>';
   }
 
+  // 쏜 사람 고르기: 목록에서 고르는 선택 상자예요. (체크인한 사람 먼저, 잔액으로 쏠 때는 체크인한 사람만)
+  function treaterPicker(m, who) {
+    var ck = m.checkins.map(function (c) { return c.name; });
+    var bal = UI.treatFrom === 'balance';
+    var others = bal ? [] : who.filter(function (n) { return ck.indexOf(n) < 0; });
+    var inList = ck.indexOf(UI.treater) >= 0 || others.indexOf(UI.treater) >= 0;
+    var other = !bal && (UI.treaterOther || (UI.treater && !inList));
+    var opt = function (n) { return '<option value="' + esc(n) + '"' + (!other && n === UI.treater ? ' selected' : '') + '>' + esc(n) + '</option>'; };
+    return '<label class="field" for="treater-sel">쏜 사람</label><select id="treater-sel"><option value="">이름 고르기</option>' +
+      (ck.length ? '<optgroup label="이 식사에 체크인한 사람">' + ck.map(opt).join('') + '</optgroup>' : '') +
+      (others.length ? '<optgroup label="그 외 회원">' + others.map(opt).join('') + '</optgroup>' : '') +
+      (bal ? '' : '<option value="__other"' + (other ? ' selected' : '') + '>명단에 없는 사람 (직접 입력)</option>') + '</select>' +
+      '<input type="text" id="treater" maxlength="20" placeholder="이름을 직접 적어주세요" style="margin-top:8px;' + (other ? '' : 'display:none') + '" value="' + esc(other ? UI.treater : '') + '">';
+  }
+
   function cardsCard() {
     var list = cardList();
     var rest = S.data.members.filter(function (n) { return list.indexOf(n) < 0; });
@@ -538,8 +554,7 @@
       '<select id="treatfrom"><option value="own"' + (UI.treatFrom !== 'balance' ? ' selected' : '') + '>쏜 사람이 본인 카드로 따로 냈어요 (차감 없음)</option>' +
       '<option value="balance"' + (UI.treatFrom === 'balance' ? ' selected' : '') + '>모임통장 카드로 결제하고, 쏜 사람 잔액에서 차감해요</option></select>' +
       '<p class="hint" id="treat-hint" style="margin:6px 0 8px"></p>' +
-      '<label class="field" for="treater">쏜 사람</label><input type="text" id="treater" list="treater-list" maxlength="20" placeholder="이름 고르기 또는 직접 입력" value="' + esc(UI.treater) + '">' +
-      '<datalist id="treater-list">' + (UI.treatFrom === 'balance' ? m.checkins.map(function (c) { return c.name; }) : who).map(function (n) { return '<option value="' + esc(n) + '">'; }).join('') + '</datalist>' +
+      treaterPicker(m, who) +
       '<label class="field" for="treat" style="margin-top:10px">쏜 금액 (원)</label>' +
       '<div class="row"><input type="tel" id="treat" inputmode="numeric" placeholder="예) 30000" value="' + esc(UI.treat) + '"><button class="btn ghost sm fixed" data-act="treat-all" style="align-self:center">전액</button></div>' +
       '</details>' +
@@ -693,7 +708,7 @@
   function setBusy(on, label) {
     UI.busy = on;
     document.body.classList.toggle('working', on);
-    var btn = UI.busyBtn;
+    var btn = UI.busyBtn && UI.busyBtn.tagName === 'BUTTON' ? UI.busyBtn : null;
     if (on && btn && btn.isConnected) { btn.setAttribute('data-label', btn.textContent); btn.disabled = true; btn.textContent = label || '처리 중…'; }
     if (!on) { UI.busyBtn = null; if (btn && btn.isConnected) { btn.disabled = false; if (btn.hasAttribute('data-label')) btn.textContent = btn.getAttribute('data-label'); } }
   }
@@ -748,15 +763,17 @@
         var pin = (document.getElementById('pin').value || '').trim();
         if (!pin) { TM.toast('PIN을 입력해주세요.', true); return; }
         S.pin = pin;
-        UI.busy = true;
+        setBusy(true, '확인하는 중…');
+        // PIN 확인과 장부 읽기를 동시에 보내서 기다리는 시간을 줄여요.
+        var pre = TM.get('ledger'); pre.catch(function () {});
         TM.post('verify', { pin: pin }).then(function (v) {
           S.role = v.role || 'admin'; // 예전 서버는 역할을 안 알려줘요(PIN 하나였으니 관리자로 취급)
           TM.store.set('pin', pin);
-          return load({ force: true }).then(startPolling);
+          return load({ force: true, ledger: pre }).then(startPolling);
         }).catch(function (err) {
           S.pin = ''; S.role = ''; TM.store.del('pin');
           TM.toast(err.message, true);
-        }).finally(function () { UI.busy = false; });
+        }).finally(function () { setBusy(false); });
         break;
       }
       case 'logout': leave(); break;
@@ -884,7 +901,7 @@
           })
           .then(function (res) {
             if (res && res.needTopup) throw new Error('잔액이 부족한 사람이 있어요: ' + res.needTopup.map(function (x) { return x.name; }).join(', ') + '. 충전을 먼저 기록해 주세요.');
-            UI.treat = ''; UI.treater = ''; UI.treatFrom = 'own'; UI.card = ''; UI.payer = '';
+            UI.treat = ''; UI.treater = ''; UI.treaterOther = false; UI.treatFrom = 'own'; UI.card = ''; UI.payer = '';
             return res;
           });
         run(job, pay === 0 && !fromBal ? '쏨으로 기록했어요.' : '승인 요청을 보냈어요.');
@@ -1081,6 +1098,10 @@
     if (t.id === 'addck') UI.addCk = t.value;
     if (t.getAttribute && t.getAttribute('data-bulk')) { UI.bulk[t.getAttribute('data-bulk')] = !!t.checked; UI.bulkOpen = true; updateBulkBtn(); }
     if (t.id === 'treater') UI.treater = t.value;
+    if (t.id === 'treater-sel') {
+      if (t.value === '__other') { UI.treaterOther = true; UI.treater = ''; render(); var ti = document.getElementById('treater'); if (ti) ti.focus(); }
+      else { UI.treaterOther = false; UI.treater = t.value; updatePreview(); }
+    }
     if (t.id === 'card-sel') { UI.card = t.value; if (t.value !== PAID) UI.payer = ''; render(); }
     if (t.id === 'payer-sel') { UI.payer = t.value; updatePreview(); }
     if (t.id === 'card-add-sel') UI.cardAdd = t.value;
@@ -1139,7 +1160,10 @@
 
   function start() {
     if (!S.pin) { render(); return; }
-    TM.post('verify', { pin: S.pin }).then(function (v) { S.role = v.role || 'admin'; }).then(function () { return load({ force: true }); }).then(startPolling).catch(function (err) {
+    document.body.classList.add('working');
+    var pre = TM.get('ledger'); pre.catch(function () {});
+    TM.post('verify', { pin: S.pin }).then(function (v) { S.role = v.role || 'admin'; }).then(function () { return load({ force: true, ledger: pre }); }).then(startPolling).then(function () { document.body.classList.remove('working'); }).catch(function (err) {
+      document.body.classList.remove('working');
       if (/PIN/.test(err.message)) { logout(); return; } // 저장된 PIN이 바뀌었으면 다시 입력
       app.innerHTML = '<div class="card center"><div class="banner bad">' + esc(err.message) + '</div>' +
         '<button class="btn ghost" id="retry">다시 시도</button></div>' +
