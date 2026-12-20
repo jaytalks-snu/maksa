@@ -26,7 +26,7 @@
         '<p class="footer-links" style="margin:10px 0 0"><a href="#" data-act="recontact">다시 입력하기</a></p></div>';
     }
     return '<div class="card"><h2>연락처 등록</h2>' +
-      '<p class="hint" style="margin:0 0 8px">이메일은 충전 안내 메일에, 휴대폰은 급할 때 전화 연락에만 쓰여요. 관리자만 볼 수 있고, 관리자가 확인해 승인하면 등록돼요.</p>' +
+      '<p class="hint" style="margin:0 0 8px">이메일은 충전 안내 메일에, 휴대폰은 급할 때 전화 연락에만 쓰여요. 관리자만 볼 수 있어요. ' + (((d.settings || {}).contactAuto) ? '한 번 등록하면 직접 바꿀 수 없으니 정확히 입력해주세요.' : '관리자가 확인해 승인하면 등록돼요.') + '</p>' +
       '<label class="field" for="mine-email">이메일</label><input type="text" id="mine-email" inputmode="email" autocomplete="email" placeholder="name@example.com" value="' + esc(S.email) + '">' +
       '<label class="field" for="mine-phone">휴대폰 번호</label><input type="tel" id="mine-phone" inputmode="tel" autocomplete="tel" placeholder="010-1234-5678" value="' + esc(S.phone) + '">' +
       '<div class="btn-row"><button class="btn" data-act="req-contact">등록 신청</button></div></div>';
@@ -248,11 +248,12 @@
       var me = TM.store.get('name');
       if (!me || S.sending) return;
       S.sending = true;
-      TM.post('requestContact', { name: me, email: S.email, phone: S.phone }).then(function () {
-        TM.toast('신청했어요. 관리자가 승인하면 등록돼요.');
+      TM.post('requestContact', { name: me, email: S.email, phone: S.phone }).then(function (r) {
+        var done = r && r.contact === 'ok';
+        TM.toast(done ? '등록했어요.' : '신청했어요. 관리자가 승인하면 등록돼요.');
         S.editing = false; S.email = ''; S.phone = '';
         S.data.contact = S.data.contact || {};
-        S.data.contact[me] = 'pending';
+        S.data.contact[me] = done ? 'ok' : 'pending';
         render();
       }).catch(function (err) { TM.toast(err.message, true); }).finally(function () { S.sending = false; });
     }
