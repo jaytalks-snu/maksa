@@ -215,13 +215,14 @@
   // ───────── 동작 ─────────
   function act(promise, okMsg) {
     UI.busy = true;
+    document.body.classList.add('working');
     return promise.then(function (res) {
       if (okMsg) TM.toast(okMsg);
       if (res.balances) S.balances = res.balances;
       setMeal(res.meal, true);
     }).catch(function (err) {
       TM.toast(err.message, true);
-    }).finally(function () { UI.busy = false; });
+    }).finally(function () { UI.busy = false; document.body.classList.remove('working'); });
   }
 
   app.addEventListener('click', function (e) {

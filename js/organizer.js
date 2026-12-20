@@ -60,7 +60,8 @@
   }
 
   function load(opts) {
-    return Promise.all([TM.get('ledger'), loadContacts()]).then(function (arr) {
+    var wantContacts = !(opts && opts.contacts === false) || !S.contacts;
+    return Promise.all([TM.get('ledger'), wantContacts ? loadContacts() : Promise.resolve()]).then(function (arr) {
       var d = arr[0];
       var firstLoad = !S.data;
       S.data = d;
@@ -68,7 +69,8 @@
         var un = unfinished();
         var saved = TM.store.get('active');
         var keep = d.meals.filter(function (m) { return m.id === saved && m.status !== 'cancelled'; })[0];
-        if (un.length) { S.mode = 'meal'; S.activeId = (keep && !isFinal(keep) ? keep : un[0]).id; prefill(active()); }
+        // 총무는 직전에 보던 진행 중인 식사로 바로 이어서 들어가요. 관리자는 항상 홈(목록)에서 시작해요. (충전·명단·카드 관리가 홈에 있어서)
+        if (un.length && !isAdmin() && keep && !isFinal(keep)) { S.mode = 'meal'; S.activeId = keep.id; prefill(active()); }
       }
       var sig = JSON.stringify(d.meals) + '|' + d.members.join(',') + '|' + (S.contacts || []).map(function (c) { return c.name + c.state + c.reqAt + c.phone; }).join(',');
       var changed = sig !== S.sig;
@@ -190,12 +192,14 @@
       rows.map(function (r) {
         var isLow = r.active && TM.isLow(TM.proj(r.b), st);
         var left = TM.mealsLeft(TM.proj(r.b), st);
-        return '<li><div class="who">' + esc(r.name) + (r.active ? '' : '<span class="tag">명단 제외</span>') + '</div><div class="right">' +
-          '<span class="amt"' + (r.b.balance < 0 ? ' style="color:var(--bad)"' : '') + '>' + won(r.b.balance) + '</span>' +
-          (r.b.pending ? '<span class="hint" style="margin:0">대기 ' + won(r.b.pending) + '</span>' : '') +
-          (isLow ? '<span class="badge bad">' + (TM.proj(r.b) < 0 ? '마이너스' + (r.b.negDays ? ' ' + r.b.negDays + '일째' : '') : '충전 필요') + (left !== null ? ' · ' + left + '회분' : '') + '</span>' : '') +
+        var badge = isLow ? '<span class="badge bad">' + (TM.proj(r.b) < 0 ? '마이너스' + (r.b.negDays ? ' ' + r.b.negDays + '일째' : '') : '충전 필요') + (left !== null ? ' · ' + left + '회분' : '') + '</span>' : '';
+        var acts = badge + (r.b.pending ? '<span class="hint">대기 ' + won(r.b.pending) + '</span>' : '') +
           (isLow ? '<button class="btn ghost sm" data-act="nudge" data-name="' + esc(r.name) + '">독촉 보내기</button>' : '') +
-          (isAdmin() ? '<button class="btn ghost sm" data-act="fill-topup" data-name="' + esc(r.name) + '">충전</button>' : '') + '</div></li>';
+          (isAdmin() ? '<button class="btn ghost sm" data-act="fill-topup" data-name="' + esc(r.name) + '">충전</button>' : '');
+        // 두 줄: 윗줄은 이름과 잔액, 아랫줄은 상태와 버튼 (좁은 화면에서도 이름이 잘리지 않게)
+        return '<li style="display:block"><div class="stat-line" style="align-items:center"><div class="who">' + esc(r.name) + (r.active ? '' : '<span class="tag">명단 제외</span>') + '</div>' +
+          '<span class="amt"' + (r.b.balance < 0 ? ' style="color:var(--bad)"' : '') + '>' + won(r.b.balance) + '</span></div>' +
+          (acts ? '<div class="row-act">' + acts + '</div>' : '') + '</li>';
       }).join('') + '</ul>' +
       '<p class="hint">확정된 식사만 차감해요. 경고는 승인 대기분까지 뺀 예상 잔액 기준이에요(한 번 식사 금액 ' + (st.typical ? won(st.typical) : '아직 없음') + ' × 2 이하). 장부 합계가 실제 모임통장 잔액과 맞는지 가끔 비교해 보세요.</p>';
     if (low.length) h += '<div class="btn-row"><button class="btn ghost" data-act="copy-low">충전 안내 문구 복사 (' + low.length + '명)</button></div>';
@@ -598,21 +602,34 @@
 
   // ───────── 동작 ─────────
   function pinPost(action, body) {
+    UI.lastAction = action;
     return TM.post(action, Object.assign({ pin: S.pin }, body || {})).catch(function (err) {
       if (/PIN/.test(err.message)) { logout(); }
       throw err;
     });
   }
 
-  function run(promise, okMsg) {
+  var CONTACT_ACTIONS = /Contact|Member/;
+  function setBusy(on, label) {
+    UI.busy = on;
+    document.body.classList.toggle('working', on);
+    var btn = UI.busyBtn;
+    if (on && btn && btn.isConnected) { btn.setAttribute('data-label', btn.textContent); btn.disabled = true; btn.textContent = label || '처리 중…'; }
+    if (!on) { UI.busyBtn = null; if (btn && btn.isConnected) { btn.disabled = false; if (btn.hasAttribute('data-label')) btn.textContent = btn.getAttribute('data-label'); } }
+  }
+
+  // promise: 서버 요청. opts.label: 누른 버튼에 보일 글자, opts.contacts: 연락처도 다시 읽을지
+  function run(promise, okMsg, opts) {
     if (UI.busy) return Promise.resolve();
-    UI.busy = true;
+    opts = opts || {};
+    if (opts.contacts === undefined) opts.contacts = CONTACT_ACTIONS.test(UI.lastAction || '');
+    setBusy(true, opts.label);
     return promise.then(function (res) {
       if (okMsg) TM.toast(okMsg);
-      return load({ force: true }).then(function () { return res; });
+      return load({ force: true, contacts: opts.contacts !== false }).then(function () { return res; });
     }).catch(function (err) {
       TM.toast(err.message, true);
-    }).finally(function () { UI.busy = false; });
+    }).finally(function () { setBusy(false); });
   }
 
   function logout() {
@@ -642,6 +659,8 @@
     e.preventDefault();
     var a = b.getAttribute('data-act');
     var m = active();
+    if (UI.busy) { return; }
+    UI.busyBtn = b;
 
     switch (a) {
       case 'login': {
@@ -867,9 +886,10 @@
         var amt = parseInt(shown || '0', 10);
         if (!who) { TM.toast('누구의 기록인지 골라주세요.', true); return; }
         if (!(amt > 0)) { TM.toast('금액을 입력해주세요.', true); return; }
-        run(pinPost('addTopup', { name: who, amount: f.kind === 'out' ? -amt : amt, date: f.date, memo: f.memo }),
-          who + '님 ' + (f.kind === 'out' ? '환급' : '충전') + '을 기록했어요.').then(function (res) {
-          if (res) { UI.topup.amount = null; UI.topup.memo = ''; UI.topup.name = ''; render(); }
+        if (!UI.topupReq) UI.topupReq = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+        run(pinPost('addTopup', { name: who, amount: f.kind === 'out' ? -amt : amt, date: f.date, memo: f.memo, reqId: UI.topupReq }),
+          who + '님 ' + (f.kind === 'out' ? '환급' : '충전') + '을 기록했어요.', { label: '기록 중…' }).then(function (res) {
+          if (res) { UI.topupReq = null; UI.topup.amount = null; UI.topup.memo = ''; UI.topup.name = ''; render(); }
         });
         break;
       }

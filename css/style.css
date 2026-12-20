@@ -270,3 +270,14 @@ a[data-receipt]:active, a[data-act="show-receipt"]:active { opacity: .8; }
 .chk { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; font-size: 15px; cursor: pointer; }
 .chk input { width: 18px; height: 18px; flex: none; }
 .proxy { display: inline-block; font-size: 11.5px; font-weight: 600; color: var(--muted); background: var(--wait-bg); border-radius: 999px; padding: 1px 8px; margin-left: 6px; vertical-align: middle; }
+
+/* 잔액표: 이름·잔액 윗줄, 상태·버튼 아랫줄 */
+.row-act { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 6px; }
+.row-act .hint { margin: 0; }
+.stat-line .who { white-space: normal; overflow: visible; }
+
+/* 처리 중: 맨 위에 움직이는 줄을 보여 주고, 누른 버튼은 잠깐 잠가요 */
+body.working::before { content: ''; position: fixed; left: 0; top: 0; height: 3px; width: 40%; background: var(--accent, #2563eb); z-index: 9999; animation: tm-slide 1s ease-in-out infinite; }
+@keyframes tm-slide { 0% { left: -40%; } 100% { left: 100%; } }
+body.working { cursor: progress; }
+body.working button:disabled { opacity: .6; }
