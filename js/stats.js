@@ -101,6 +101,7 @@
       '</select></div>';
     if (!st.mealCount) {
       h += '<div class="empty">아직 확정된 식사가 없어요.</div></div>';
+      h += '<p class="footer-links"><a href="' + esc(TM.pageUrl('ledger.html')) + '">식사 장부</a><a href="' + esc(TM.pageUrl('index.html')) + '">처음으로</a></p>';
       app.innerHTML = h;
       return;
     }
@@ -145,7 +146,8 @@
       if (g && d.group) g.textContent = d.group;
       render();
     }).catch(function (err) {
-      app.innerHTML = '<div class="card center"><div class="banner bad">' + esc(err.message) + '</div><button class="btn ghost" id="retry">다시 시도</button></div>';
+      app.innerHTML = '<div class="card center"><div class="banner bad">' + esc(err.message) + '</div><button class="btn ghost" id="retry">다시 시도</button></div>' +
+        '<p class="footer-links"><a href="' + esc(TM.pageUrl('index.html')) + '">처음으로</a></p>';
       document.getElementById('retry').onclick = start;
     });
   }

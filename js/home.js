@@ -38,7 +38,21 @@
     var proj = TM.proj(b);
     var low = TM.isLow(proj, st);
     var left = TM.mealsLeft(proj, st);
-    var h = '<div class="card"><h2>내 현황 <span class="count">' + esc(me) + '</span></h2>';
+    // 내가 승인해야 하는 식사가 있으면 가장 먼저 알려줘요. (총무가 대신 체크인한 경우에도 여기서 바로 승인하러 갈 수 있어요)
+    var todo = (d.meals || []).filter(function (m) {
+      return m.status === 'closed' && (m.checkins || []).some(function (c) { return c.name === me && c.approval === 'pending'; });
+    });
+    var h = '';
+    if (todo.length) {
+      h += '<div class="card"><div class="banner warn" style="margin:0"><b>승인할 식사가 ' + todo.length + '건 있어요</b><ul class="list" style="margin:8px 0 0">' +
+        todo.map(function (m) {
+          var c = m.checkins.filter(function (x) { return x.name === me; })[0];
+          return '<li><div class="who">' + esc(TM.fmtDate(m.date)) + (m.place ? ' · ' + esc(m.place) : '') +
+            '<div class="hint" style="margin:0;font-weight:400">내가 낼 금액 ' + won(c.amount) + (c.by === '총무' ? ' · 총무가 대신 체크인' : '') + '</div></div>' +
+            '<div class="right"><a class="btn sm" style="text-decoration:none" href="' + esc(TM.pageUrl('checkin.html', 'm=' + encodeURIComponent(m.id))) + '">확인하고 승인</a></div></li>';
+        }).join('') + '</ul></div></div>';
+    }
+    h += '<div class="card"><h2>내 현황 <span class="count">' + esc(me) + '</span></h2>';
     h += '<div class="stat-line"><div class="who" style="font-weight:700">모임통장 내 잔액</div>' +
       '<div class="right"><span class="amt"' + (b.balance < 0 ? ' style="color:var(--bad)"' : '') + '>' + won(b.balance) + '</span></div></div>';
     if (b.pending) {

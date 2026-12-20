@@ -159,7 +159,7 @@
       }).join('') + '</div>';
     }
 
-    h += '<p class="footer-links"><a href="' + esc(TM.pageUrl('stats.html')) + '">🏆 통계 보기</a><a href="' + esc(TM.pageUrl('organizer.html')) + '">총무 페이지</a></p>';
+    h += '<p class="footer-links"><a href="' + esc(TM.pageUrl('stats.html')) + '">🏆 통계 보기</a><a href="' + esc(TM.pageUrl('organizer.html')) + '">총무 페이지</a><a href="' + esc(TM.pageUrl('index.html')) + '">처음으로</a></p>';
     app.innerHTML = h;
   }
 
@@ -181,7 +181,8 @@
       S.data = d;
       render();
     }).catch(function (err) {
-      app.innerHTML = '<div class="card center"><div class="banner bad">' + esc(err.message) + '</div><button class="btn ghost" id="retry">다시 시도</button></div>';
+      app.innerHTML = '<div class="card center"><div class="banner bad">' + esc(err.message) + '</div><button class="btn ghost" id="retry">다시 시도</button></div>' +
+        '<p class="footer-links"><a href="' + esc(TM.pageUrl('index.html')) + '">처음으로</a></p>';
       document.getElementById('retry').onclick = start;
     });
   }

@@ -28,6 +28,8 @@
     receipt: null,
     topup: { name: '', kind: 'in', amount: null, date: TM.todayYmd(), memo: '' },
     addCk: '',
+    bulk: {},
+    bulkOpen: false,
     addMember: '',
     addEmail: '',
     addPhone: '',
@@ -116,7 +118,7 @@
   function approvalList(m) {
     var rows = m.checkins.map(function (c) {
       var reason = c.approval === 'disputed' && c.reason ? '<div class="reason">“' + esc(c.reason) + '”</div>' : '';
-      return '<li><div class="who">' + esc(c.name) + reason + '</div><div class="right"><span class="amt">' +
+      return '<li><div class="who">' + esc(c.name) + (c.by === '총무' ? ' <span class="proxy">총무가 체크인</span>' : '') + reason + '</div><div class="right"><span class="amt">' +
         won(c.amount) + '</span>' + TM.approvalBadge(c.approval) + '</div></li>';
     }).join('');
     return '<ul class="list">' + rows + '</ul>';
@@ -133,7 +135,8 @@
   function viewLogin() {
     return '<div class="card"><h2>총무 확인</h2><p class="hint" style="margin:0 0 12px">구글 시트 “설정” 탭의 총무PIN(충전·명단까지 관리하는 관리자는 관리자PIN)을 입력해주세요. 이 기기에만 저장돼요.</p>' +
       '<input type="password" id="pin" inputmode="numeric" autocomplete="off" placeholder="총무 PIN">' +
-      '<div class="btn-row"><button class="btn" data-act="login">들어가기</button></div></div>';
+      '<div class="btn-row"><button class="btn" data-act="login">들어가기</button></div></div>' +
+      '<p class="footer-links"><a href="' + esc(TM.pageUrl('index.html')) + '">처음으로</a></p>';
   }
 
   // ───────── 잔액·충전 ─────────
@@ -379,6 +382,35 @@
     return h;
   }
 
+  // 여러 명 한 번에 체크인: 체크박스로 고르고 한 번에 누르기
+  function prevAttendees(m) {
+    var prev = S.data.meals.filter(function (x) { return x.id !== m.id && (x.status === 'confirmed' || x.status === 'closed') && x.checkins.length; })
+      .sort(function (a, b) { var ka = a.date + '|' + a.createdAt, kb = b.date + '|' + b.createdAt; return ka < kb ? 1 : ka > kb ? -1 : 0; })[0];
+    return prev ? prev.checkins.map(function (c) { return c.name; }) : [];
+  }
+  function bulkCount(remain) { return remain.filter(function (n) { return UI.bulk[n]; }).length; }
+  function bulkBox(m, remain) {
+    if (!remain.length) return '';
+    var prevN = prevAttendees(m).filter(function (n) { return remain.indexOf(n) >= 0; });
+    var cnt = bulkCount(remain);
+    return '<details class="opt" id="bulk-box"' + (UI.bulkOpen ? ' open' : '') + '><summary>여러 명 한 번에 체크인</summary>' +
+      '<p class="hint" style="margin:6px 0 8px">오늘 함께한 사람을 모두 체크하고 한 번에 눌러요. 대신 체크인된 분도 본인 폰에서 금액을 확인하고 승인해야 확정돼요.</p>' +
+      '<div class="btn-row" style="margin:0 0 8px">' + (prevN.length ? '<button class="btn ghost sm" data-act="bulk-prev">지난 식사 참석자 선택 (' + prevN.length + '명)</button>' : '') +
+      '<button class="btn ghost sm" data-act="bulk-all">모두 선택</button><button class="btn ghost sm" data-act="bulk-none">선택 해제</button></div>' +
+      '<div class="chk-grid">' + remain.map(function (n) {
+        return '<label class="chk"><input type="checkbox" data-bulk="' + esc(n) + '"' + (UI.bulk[n] ? ' checked' : '') + '> ' + esc(n) + '</label>';
+      }).join('') + '</div>' +
+      '<div class="btn-row"><button class="btn" id="bulk-btn" data-act="bulk-ck"' + (cnt ? '' : ' disabled') + '>' + (cnt ? '선택한 ' + cnt + '명 체크인' : '체크인할 사람을 골라주세요') + '</button></div></details>';
+  }
+  function updateBulkBtn() {
+    var m = active(), b = document.getElementById('bulk-btn');
+    if (!m || !b) return;
+    var names = m.checkins.map(function (c) { return c.name; });
+    var cnt = bulkCount(S.data.members.filter(function (n) { return names.indexOf(n) < 0; }));
+    b.disabled = !cnt;
+    b.textContent = cnt ? '선택한 ' + cnt + '명 체크인' : '체크인할 사람을 골라주세요';
+  }
+
   function viewOpen(m) {
     var url = checkinUrl(m);
     var names = m.checkins.map(function (c) { return c.name; });
@@ -396,7 +428,8 @@
     h += '<div class="card"><h2>체크인 <span class="count">' + m.checkins.length + '명</span></h2>';
     h += names.length
       ? '<div class="chips">' + names.map(function (n) {
-          return '<span class="chip">' + esc(n) + '<button data-act="rm-ck" data-name="' + esc(n) + '" aria-label="' + esc(n) + ' 빼기">✕</button></span>';
+          var pc = m.checkins.filter(function (c) { return c.name === n; })[0];
+          return '<span class="chip">' + esc(n) + (pc && pc.by === '총무' ? '<small title="총무가 대신 체크인" style="opacity:.7">·대신</small>' : '') + '<button data-act="rm-ck" data-name="' + esc(n) + '" aria-label="' + esc(n) + ' 빼기">✕</button></span>';
         }).join('') + '</div>'
       : '<p class="hint" style="margin:0">아직 아무도 체크인하지 않았어요.</p>';
     if (remain.length) {
@@ -404,7 +437,7 @@
         remain.map(function (n) { return '<option value="' + esc(n) + '"' + (n === UI.addCk ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') +
         '</select><button class="btn sm fixed" data-act="add-ck" style="align-self:center">추가</button></div>';
     }
-    h += '</div>';
+    h += bulkBox(m, remain) + '</div>';
 
     var req = !!(S.data.settings || {}).receiptRequired;
     var who = S.data.members.slice();
@@ -646,11 +679,29 @@
       case 'rm-ck':
         run(pinPost('removeCheckin', { mealId: m.id, name: b.getAttribute('data-name') }));
         break;
+      case 'bulk-prev': case 'bulk-all': case 'bulk-none': {
+        var haveN = m.checkins.map(function (c) { return c.name; });
+        var rem = S.data.members.filter(function (n) { return haveN.indexOf(n) < 0; });
+        var pick = a === 'bulk-all' ? rem : a === 'bulk-prev' ? prevAttendees(m).filter(function (n) { return rem.indexOf(n) >= 0; }) : [];
+        UI.bulk = {}; pick.forEach(function (n) { UI.bulk[n] = true; });
+        UI.bulkOpen = true;
+        render();
+        break;
+      }
+      case 'bulk-ck': {
+        var haveN2 = m.checkins.map(function (c) { return c.name; });
+        var chosen = S.data.members.filter(function (n) { return UI.bulk[n] && haveN2.indexOf(n) < 0; });
+        if (!chosen.length) { TM.toast('체크인할 사람을 골라주세요.', true); return; }
+        if (!confirm(chosen.length + '명을 체크인할까요?\n' + chosen.join(', ') + '\n\n대신 체크인된 분도 본인 폰에서 금액을 승인해야 확정돼요.')) return;
+        UI.bulk = {}; UI.bulkOpen = false;
+        run(pinPost('checkinMany', { mealId: m.id, names: chosen }), chosen.length + '명을 체크인했어요.');
+        break;
+      }
       case 'add-ck': {
         var who = document.getElementById('addck');
         if (!who || !who.value) { TM.toast('추가할 사람을 골라주세요.', true); return; }
         UI.addCk = '';
-        run(TM.post('checkin', { mealId: m.id, name: who.value }), who.value + '님을 체크인했어요.');
+        run(pinPost('checkin', { mealId: m.id, name: who.value }), who.value + '님을 체크인했어요.');
         break;
       }
 
@@ -893,6 +944,7 @@
   app.addEventListener('change', function (e) {
     var t = e.target;
     if (t.id === 'addck') UI.addCk = t.value;
+    if (t.getAttribute && t.getAttribute('data-bulk')) { UI.bulk[t.getAttribute('data-bulk')] = !!t.checked; UI.bulkOpen = true; updateBulkBtn(); }
     if (t.id === 'treater') UI.treater = t.value;
     if (t.id === 'card-sel') { UI.card = t.value; if (t.value !== PAID) UI.payer = ''; render(); }
     if (t.id === 'payer-sel') { UI.payer = t.value; updatePreview(); }
@@ -955,7 +1007,8 @@
     TM.post('verify', { pin: S.pin }).then(function (v) { S.role = v.role || 'admin'; }).then(function () { return load({ force: true }); }).then(startPolling).catch(function (err) {
       if (/PIN/.test(err.message)) { logout(); return; } // 저장된 PIN이 바뀌었으면 다시 입력
       app.innerHTML = '<div class="card center"><div class="banner bad">' + esc(err.message) + '</div>' +
-        '<button class="btn ghost" id="retry">다시 시도</button></div>';
+        '<button class="btn ghost" id="retry">다시 시도</button></div>' +
+        '<p class="footer-links"><a href="' + esc(TM.pageUrl('index.html')) + '">처음으로</a></p>';
       document.getElementById('retry').onclick = start;
     });
   }

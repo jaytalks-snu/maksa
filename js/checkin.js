@@ -41,7 +41,7 @@
       var isMe = c.name === S.me;
       var badge = c.approval ? TM.approvalBadge(c.approval) : '';
       var reason = c.approval === 'disputed' && c.reason ? '<div class="reason">“' + esc(c.reason) + '”</div>' : '';
-      return '<li class="' + (isMe ? 'me' : '') + '"><div class="who">' + esc(c.name) + (isMe ? ' (나)' : '') + reason + '</div>' +
+      return '<li class="' + (isMe ? 'me' : '') + '"><div class="who">' + esc(c.name) + (isMe ? ' (나)' : '') + (c.by === '총무' ? ' <span class="proxy">총무가 체크인</span>' : '') + reason + '</div>' +
         '<div class="right"><span class="amt">' + won(c.amount) + '</span>' + badge + '</div></li>';
     }).join('');
     return '<ul class="list">' + rows + '</ul>';
@@ -68,6 +68,7 @@
   function myAmountCard(m, mine) {
     var note = m.status === 'confirmed' ? '모임통장 잔액에서 차감됐어요.' : '확정되면 모임통장 잔액에서 차감돼요.';
     if (m.treatFrom === 'balance' && m.treater === mine.name) note += ' (내 몫 + 내가 쏜 ' + won(m.treat) + ' 포함)';
+    if (mine.by === '총무') note += ' 총무가 대신 체크인했어요. 참석하지 않았다면 아래에서 이의를 남겨 주세요.';
     return '<div class="card"><div class="amount-box"><div class="label">내가 낼 금액</div>' +
       '<div class="big">' + Number(mine.amount).toLocaleString('ko-KR') + '<small>원</small></div>' +
       '<div class="note">' + note + '</div></div></div>';
@@ -97,6 +98,7 @@
     var h = '';
     if (mine) {
       h += '<div class="card center"><div class="banner ok"><b>✓ ' + esc(S.me) + '님, 체크인 완료!</b></div>' +
+        (mine.by === '총무' ? '<p class="hint" style="margin:0 0 6px">총무가 대신 체크인해 줬어요. 오늘 식사에 참석하지 않았다면 총무에게 말해 주세요.</p>' : '') +
         '<p class="hint">총무가 금액을 확정하면 이 화면에 내 금액이 나타나요.<br>이 창을 닫았다가 QR이나 링크로 다시 들어와도 돼요.</p></div>';
     } else {
       var avail = S.members.filter(function (n) {
@@ -169,14 +171,14 @@
       if (mine) th += balanceCard(m, mine);
       th += '<div class="card"><h2>이번 식사 <span class="count">' + m.count + '명</span></h2>' + (m.hasReceipt ? '<p class="hint" style="margin:0 0 6px"><a href="#" data-act="show-receipt">영수증 보기</a></p>' : '') + '<div class="chips">' +
         m.checkins.map(function (c) { return '<span class="chip' + (c.name === S.me ? ' me' : '') + '">' + esc(c.name) + '</span>'; }).join('') + '</div></div>';
-      return th + '<p class="footer-links"><a href="' + esc(TM.pageUrl('ledger.html')) + '">전체 장부 보기</a></p>';
+      return th;
     }
     var how = m.confirmedBy === 'auto' ? '응답 기한이 지나 자동으로 확정됐어요.' : '모두 승인해서 확정됐어요.';
     var h = '<div class="banner ok"><b>✓ 확정됐어요.</b> ' + how + '</div>';
     if (mine) h += myAmountCard(m, mine) + balanceCard(m, mine);
     else h += identifyCard(m);
     h += summaryCard(m);
-    return h + '<p class="footer-links"><a href="' + esc(TM.pageUrl('ledger.html')) + '">전체 장부 보기</a>' + (mine ? '<a href="#" data-act="notme">내 이름이 아닌가요?</a>' : '') + '</p>';
+    return h + (mine ? notMeLink() : '');
   }
 
   function render() {
@@ -195,12 +197,18 @@
       case 'confirmed': h = viewConfirmed(m); break;
       default: h = '<div class="card"><div class="empty">취소된 식사예요.</div></div>';
     }
-    app.innerHTML = h;
+    app.innerHTML = h + navLinks();
+  }
+
+  // 어느 상태에서든 이 화면에서 나갈 수 있게, 맨 아래에 항상 보여요.
+  function navLinks() {
+    return '<p class="footer-links"><a href="' + esc(TM.pageUrl('index.html')) + '">처음으로</a><a href="' + esc(TM.pageUrl('ledger.html')) + '">식사 장부</a><a href="' + esc(TM.pageUrl('stats.html')) + '">통계</a></p>';
   }
 
   function showError(err) {
     app.innerHTML = '<div class="card center"><div class="banner bad">' + esc(err.message) + '</div>' +
-      '<button class="btn ghost" id="retry">다시 시도</button></div>';
+      '<button class="btn ghost" id="retry">다시 시도</button></div>' +
+      '<p class="footer-links"><a href="' + esc(TM.pageUrl('index.html')) + '">처음으로</a></p>';
     document.getElementById('retry').onclick = function () { start(); };
   }
 
@@ -274,7 +282,7 @@
     app.innerHTML = '<div class="loading"><div class="spinner"></div>불러오는 중…</div>';
     if (!mealId) {
       app.innerHTML = '<div class="card center"><div class="banner warn">식사 QR을 통해 들어와 주세요.</div>' +
-        '<p class="footer-links"><a href="' + esc(TM.pageUrl('ledger.html')) + '">장부 보기</a></p></div>';
+        '<p class="footer-links"><a href="' + esc(TM.pageUrl('index.html')) + '">처음으로</a><a href="' + esc(TM.pageUrl('ledger.html')) + '">장부 보기</a></p></div>';
       return;
     }
     load().then(function () {
