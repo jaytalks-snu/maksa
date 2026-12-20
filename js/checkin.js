@@ -49,6 +49,7 @@
 
   function summaryCard(m) {
     return '<div class="card"><h2>이번 식사 <span class="count">총 ' + won(m.total) + ' · ' + m.count + '명</span></h2>' +
+      (m.organizer ? '<p class="hint" style="margin:0 0 6px">총무 ' + esc(m.organizer) + '</p>' : '') +
       (TM.treatLine(m) ? '<p class="hint" style="margin:0 0 6px">' + TM.treatLine(m) + '</p>' : '') +
       '<p class="hint" style="margin:0 0 6px">' + (m.pay > 0 ? '인당 ' + TM.mealPerText(m) : '나눌 금액 없음') + (m.hasReceipt ? ' · <a href="#" data-act="show-receipt">영수증 보기</a>' : '') + '</p>' + listHtml(m) + '</div>';
   }

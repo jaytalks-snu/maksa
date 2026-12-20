@@ -1,0 +1,132 @@
+/* 앱 홈의 "내 현황" 카드: 내 잔액과 충전이 필요한지 한눈에 보여줍니다. (이름은 이 폰에 기억된 것을 써요) */
+(function (root) {
+  'use strict';
+  var TM = root.TM;
+  var el = document.getElementById('mine');
+  if (!el) return;
+  var esc = TM.esc, won = TM.won;
+  var S = { data: null, err: '', busy: false, email: '', phone: '', editing: false, sending: false };
+
+  function pickCard(d) {
+    var names = (d.members || []).slice().sort();
+    if (!names.length) return '';
+    return '<div class="card"><h2>내 현황</h2><p class="hint" style="margin:0 0 10px">내 이름을 고르면 내 잔액과 충전이 필요한지 바로 보여요. 이 폰에만 저장돼요.</p>' +
+      '<select id="mine-pick"><option value="">이름 선택</option>' +
+      names.map(function (n) { return '<option value="' + esc(n) + '">' + esc(n) + '</option>'; }).join('') + '</select>' +
+      '<div class="btn-row"><button class="btn" data-act="pick">이 이름이 나예요</button></div></div>';
+  }
+
+  // 이메일·휴대폰 번호 등록 신청. 승인 전에는 저장되지 않고, 이미 등록된 사람은 바꿀 수 없어요.
+  function contactCard(d, me) {
+    if (!d.contact) return ''; // 서버가 아직 새 버전이 아니면 이 기능은 숨겨요
+    var st = d.contact[me] || '';
+    if (st === 'ok') return '<div class="card"><p class="hint" style="margin:0">✓ 연락처(이메일·휴대폰)가 등록되어 있어요. 바꾸려면 관리자에게 말해주세요.</p></div>';
+    if (st === 'pending' && !S.editing) {
+      return '<div class="card"><h2>연락처 등록</h2><div class="banner ok" style="margin:0">신청했어요. 관리자가 확인해 승인하면 등록돼요.</div>' +
+        '<p class="footer-links" style="margin:10px 0 0"><a href="#" data-act="recontact">다시 입력하기</a></p></div>';
+    }
+    return '<div class="card"><h2>연락처 등록</h2>' +
+      '<p class="hint" style="margin:0 0 8px">이메일은 충전 안내 메일에, 휴대폰은 급할 때 전화 연락에만 쓰여요. 관리자만 볼 수 있고, 관리자가 확인해 승인하면 등록돼요.</p>' +
+      '<label class="field" for="mine-email">이메일</label><input type="text" id="mine-email" inputmode="email" autocomplete="email" placeholder="name@example.com" value="' + esc(S.email) + '">' +
+      '<label class="field" for="mine-phone">휴대폰 번호</label><input type="tel" id="mine-phone" inputmode="tel" autocomplete="tel" placeholder="010-1234-5678" value="' + esc(S.phone) + '">' +
+      '<div class="btn-row"><button class="btn" data-act="req-contact">등록 신청</button></div></div>';
+  }
+
+  function meCard(d, me) {
+    var st = d.settings || {};
+    var b = (d.balances || {})[me] || { balance: 0, projected: 0, pending: 0 };
+    var proj = TM.proj(b);
+    var low = TM.isLow(proj, st);
+    var left = TM.mealsLeft(proj, st);
+    var h = '<div class="card"><h2>내 현황 <span class="count">' + esc(me) + '</span></h2>';
+    h += '<div class="stat-line"><div class="who" style="font-weight:700">모임통장 내 잔액</div>' +
+      '<div class="right"><span class="amt"' + (b.balance < 0 ? ' style="color:var(--bad)"' : '') + '>' + won(b.balance) + '</span></div></div>';
+    if (b.pending) {
+      h += '<div class="stat-line"><span class="meta">승인 대기 ' + won(b.pending) + ' → 확정되면 예상 잔액 ' + won(proj) + '</span></div>';
+    }
+    if (low) {
+      h += '<div class="banner bad" style="margin:10px 0 0">' + (proj < 0 ? '⚠ 잔액이 마이너스예요. ' : '잔액이 얼마 안 남았어요' + (left !== null ? ' (식사 약 ' + left + '번 분)' : '') + '. ') +
+        '<b>' + won(st.topup || 50000) + '</b>을 모임통장에 충전해 주세요.' + (st.note ? '<br>' + esc(st.note) : '') + '</div>';
+      var neg = TM.negText(b, st);
+      if (neg) h += '<p class="hint" style="margin:6px 0 0">마이너스 ' + esc(neg) + '</p>';
+    } else {
+      h += '<div class="banner ok" style="margin:10px 0 0">충전은 아직 필요 없어요' + (left !== null ? ' (식사 약 ' + left + '번 분)' : '') + '.</div>';
+    }
+    // 내가 먼저 낸(대납) 식사가 아직 정산 전이면 알려줘요
+    var due = (d.meals || []).filter(function (m) { return m.payer === me && !m.payerDone && (m.status === 'closed' || m.status === 'confirmed' || m.status === 'disputed'); });
+    if (due.length) {
+      h += '<div class="banner ok" style="margin:10px 0 0">내가 본인 카드로 먼저 낸 식사 ' + due.length + '건, 모임통장에서 <b>' + won(due.reduce(function (t, m) { return t + m.payerAmt; }, 0)) + '</b>을 돌려받을 예정이에요.</div>';
+    }
+    h += '<p class="footer-links" style="margin:10px 0 0"><a href="#" data-act="notme">내 이름이 아닌가요?</a></p></div>';
+    return h;
+  }
+
+  function render() {
+    var d = S.data;
+    if (!d) {
+      el.innerHTML = S.err
+        ? '<div class="card"><h2>내 현황</h2><p class="hint" style="margin:0">' + esc(S.err) + '</p></div>'
+        : '<div class="card"><h2>내 현황</h2><div class="loading" style="padding:8px 0"><div class="spinner"></div>불러오는 중…</div></div>';
+      return;
+    }
+    var me = TM.store.get('name');
+    if (!me || (d.members || []).indexOf(me) < 0) { el.innerHTML = pickCard(d); return; }
+    el.innerHTML = meCard(d, me) + contactCard(d, me);
+  }
+
+  function load() {
+    if (S.busy) return Promise.resolve();
+    S.busy = true;
+    var p;
+    try { p = TM.get('ledger'); } catch (e) { p = Promise.reject(e); }
+    return p.then(function (d) { S.data = d; S.err = ''; })
+      .catch(function (e) { if (!S.data) S.err = e.message || '불러오지 못했어요.'; })
+      .then(function () {
+        S.busy = false;
+        var ae = document.activeElement;
+        if (ae && el.contains(ae) && /^(INPUT|SELECT|TEXTAREA)$/.test(ae.tagName)) return; // 입력 중이면 화면을 새로 그리지 않아요
+        render();
+      });
+  }
+
+  el.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-act]');
+    if (!b) return;
+    e.preventDefault();
+    var act = b.getAttribute('data-act');
+    if (act === 'pick') {
+      var v = (document.getElementById('mine-pick') || {}).value;
+      if (!v) { TM.toast('이름을 골라주세요.', true); return; }
+      if (!confirm(v + '님이 맞나요?')) return; // 다른 사람 이름을 잘못 누르는 실수를 막아요
+      TM.store.set('name', v);
+      render();
+    } else if (act === 'notme') {
+      TM.store.del('name');
+      S.email = ''; S.phone = ''; S.editing = false;
+      render();
+    } else if (act === 'recontact') {
+      S.editing = true;
+      render();
+    } else if (act === 'req-contact') {
+      var me = TM.store.get('name');
+      if (!me || S.sending) return;
+      S.sending = true;
+      TM.post('requestContact', { name: me, email: S.email, phone: S.phone }).then(function () {
+        TM.toast('신청했어요. 관리자가 승인하면 등록돼요.');
+        S.editing = false; S.email = ''; S.phone = '';
+        S.data.contact = S.data.contact || {};
+        S.data.contact[me] = 'pending';
+        render();
+      }).catch(function (err) { TM.toast(err.message, true); }).finally(function () { S.sending = false; });
+    }
+  });
+
+  el.addEventListener('input', function (e) {
+    if (e.target.id === 'mine-email') S.email = e.target.value;
+    else if (e.target.id === 'mine-phone') S.phone = e.target.value;
+  });
+
+  render();
+  load();
+  TM.poll(load, 60000);
+})(typeof window !== 'undefined' ? window : globalThis);

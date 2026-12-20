@@ -24,6 +24,7 @@
     </div>
   </header>
   <main class="wrap">
+    <div id="mine"></div>
     <div class="card">
       <h2>총무</h2>
       <p class="hint" style="margin:0 0 12px">식사를 시작하고 QR을 띄워요. 총액을 입력하면 승인 요청이 나가요.</p>
@@ -34,8 +35,16 @@
       <p class="hint" style="margin:0 0 12px">누가 얼마 썼는지, 지난 식사 내역을 볼 수 있어요.</p>
       <a class="btn ghost" style="display:block;text-align:center;text-decoration:none" href="ledger.html">식사 장부</a>
     </div>
+    <div class="card">
+      <h2>통계</h2>
+      <p class="hint" style="margin:0 0 12px">누가 가장 자주 나왔는지, 누가 많이 쐈는지 순위를 볼 수 있어요.</p>
+      <a class="btn ghost" style="display:block;text-align:center;text-decoration:none" href="stats.html">🏆 통계 보기</a>
+    </div>
     <p class="hint center">식사 체크인은 총무가 보여주는 QR로 들어오세요.</p>
   </main>
+  <script src="config.js"></script>
+  <script src="js/common.js"></script>
+  <script src="js/home.js"></script>
 <script>if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});</script>
 </body>
 </html>

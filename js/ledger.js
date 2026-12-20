@@ -7,7 +7,7 @@
     var rows = {};
     var count = 0, sum = 0;
     function row(name) {
-      if (!rows[name]) rows[name] = { name: name, count: 0, sum: 0, treat: 0, topups: 0 };
+      if (!rows[name]) rows[name] = { name: name, count: 0, sum: 0, treat: 0, topups: 0, org: 0 };
       return rows[name];
     }
     members.forEach(row);
@@ -16,6 +16,7 @@
       if (period !== 'all' && String(m.date).slice(0, 7) !== period) return;
       count += 1;
       sum += (m.pay !== undefined ? m.pay : m.total) + (m.treatFrom === 'balance' ? (m.treat || 0) : 0); // 잔액으로 쏜 금액도 모임통장 사용액
+      if (m.organizer) row(m.organizer).org += 1; // 그날 총무를 맡은 횟수
       if (m.treat > 0 && m.treater) row(m.treater).treat += m.treat; // 쏜 금액 (잔액으로 쏜 것도 포함해서 보여줌)
       m.checkins.forEach(function (c) {
         var r = row(c.name);
@@ -44,7 +45,7 @@
 
   var TM = root.TM, esc = TM.esc, won = TM.won;
   var app = document.getElementById('app');
-  var S = { data: null, period: 'all', me: TM.store.get('name') };
+  var S = { data: null, period: 'all', me: TM.store.get('name'), onlyLow: false };
 
   // 마이너스인 회원이 있으면 장부 맨 위에 며칠째인지와 충전 기한을 보여줘요. (다른 회원의 충전금을 쓰고 있다는 뜻이라서)
   function negativeSection(d) {
@@ -72,7 +73,10 @@
     if (me && TM.isLow(TM.proj(me), st)) {
       h += '<div class="banner bad">내 잔액이 ' + (TM.proj(me) < 0 ? '마이너스예요.' : '얼마 안 남았어요.') + '  <b>' + won(st.topup || 50000) + '</b>을 충전해 주세요.' + (st.note ? '<br>' + esc(st.note) : '') + '</div>';
     }
-    h += '<ul class="list">' + rows.map(function (n) {
+    var lowCount = rows.filter(function (n) { return d.members.indexOf(n) >= 0 && TM.isLow(TM.proj(bal[n]), st); }).length;
+    h += '<label class="check" style="display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:14px"><input type="checkbox" id="only-low"' + (S.onlyLow ? ' checked' : '') + ' style="width:auto;margin:0"> 충전이 필요한 사람만 보기 (' + lowCount + '명)</label>';
+    if (S.onlyLow) rows = rows.filter(function (n) { return d.members.indexOf(n) >= 0 && TM.isLow(TM.proj(bal[n]), st); });
+    h += (S.onlyLow && !rows.length ? '<p class="hint" style="margin:0 0 8px">충전이 필요한 사람이 없어요 👍</p>' : '') + '<ul class="list">' + rows.map(function (n) {
       var b = bal[n];
       var active = d.members.indexOf(n) >= 0;
       var isLow = active && TM.isLow(TM.proj(b), st);
@@ -133,7 +137,7 @@
           var avg = r.count ? Math.round(r.sum / r.count) : 0;
           return '<li class="' + (r.name === S.me ? 'me' : '') + '" style="display:block"><div class="stat-line"><div class="who">' + esc(r.name) +
             (r.name === S.me ? ' (나)' : '') + '</div><div class="amt">' + won(r.sum) + '</div></div>' +
-            '<div class="stat-line"><span class="meta">' + r.count + '회 참석' + (r.count ? ' · 회당 평균 ' + won(avg) : '') + ' · 충전 ' + r.topups + '회' + (r.treat > 0 ? ' · 쏜 금액 ' + won(r.treat) : '') + '</span></div>' +
+            '<div class="stat-line"><span class="meta">' + r.count + '회 참석' + (r.count ? ' · 회당 평균 ' + won(avg) : '') + ' · 충전 ' + r.topups + '회' + (r.treat > 0 ? ' · 쏜 금액 ' + won(r.treat) : '') + (r.org > 0 ? ' · 총무 ' + r.org + '회' : '') + '</span></div>' +
             '<div class="bar"><i style="width:' + Math.round(r.sum / max * 100) + '%"></i></div></li>';
         }).join('') + '</ul>';
     }
@@ -145,7 +149,7 @@
     if (done.length) {
       h += '<div class="card"><h2>식사 내역 <span class="count">' + done.length + '</span></h2>' + done.map(function (m) {
         return '<details class="meal"><summary><div><div class="t">' + esc(TM.fmtDate(m.date)) + (m.place ? ' · ' + esc(m.place) : '') +
-          '</div><div class="s">' + m.count + '명 · ' + (m.treatAll ? esc(m.treater) + '님이 쐈어요' : '인당 ' + TM.mealPerText(m) + (m.treat > 0 ? ' · ' + esc(m.treater) + '님 ' + won(m.treat) + ' 쏨' + (m.treatFrom === 'balance' ? '(잔액)' : '') : '')) + '</div></div>' +
+          '</div><div class="s">' + (m.organizer ? '총무 ' + esc(m.organizer) + ' · ' : '') + (m.card ? '카드 ' + esc(m.card) + ' · ' : '') + (m.payer ? '대납 ' + esc(m.payer) + (m.payerDone ? ' ✓' : ' (정산 전)') + ' · ' : '') + m.count + '명 · ' + (m.treatAll ? esc(m.treater) + '님이 쐈어요' : '인당 ' + TM.mealPerText(m) + (m.treat > 0 ? ' · ' + esc(m.treater) + '님 ' + won(m.treat) + ' 쏨' + (m.treatFrom === 'balance' ? '(잔액)' : '') : '')) + '</div></div>' +
           '<div class="amt" style="font-weight:800">' + (m.treatAll ? '🎉 쏨' : won((m.pay !== undefined ? m.pay : m.total) + (m.treatFrom === 'balance' ? (m.treat || 0) : 0))) + '</div></summary>' +
           (TM.treatLine(m) || m.hasReceipt ? '<p class="hint" style="margin:8px 0 4px">' + (TM.treatLine(m) ? TM.treatLine(m) + ' · ' : '') + (m.hasReceipt ? '<a href="#" data-receipt="' + esc(m.id) + '">영수증 보기</a>' : '') + '</p>' : '') + '<ul class="list">' +
           m.checkins.map(function (c) {
@@ -155,7 +159,7 @@
       }).join('') + '</div>';
     }
 
-    h += '<p class="footer-links"><a href="' + esc(TM.pageUrl('organizer.html')) + '">총무 페이지</a></p>';
+    h += '<p class="footer-links"><a href="' + esc(TM.pageUrl('stats.html')) + '">🏆 통계 보기</a><a href="' + esc(TM.pageUrl('organizer.html')) + '">총무 페이지</a></p>';
     app.innerHTML = h;
   }
 
@@ -168,6 +172,7 @@
 
   app.addEventListener('change', function (e) {
     if (e.target.id === 'period') { S.period = e.target.value; render(); }
+    if (e.target.id === 'only-low') { S.onlyLow = e.target.checked; render(); }
   });
 
   function start() {

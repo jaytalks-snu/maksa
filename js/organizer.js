@@ -3,27 +3,35 @@
   'use strict';
 
   var esc = TM.esc, won = TM.won;
+  var PAID = '__paid'; // 결제한 카드 칸에서 '회원이 본인 카드로 먼저 냈어요(대납)'를 뜻하는 값
   var app = document.getElementById('app');
 
   var S = {
     pin: TM.store.get('pin'),
     data: null,        // ledger 응답 (meals, members, topups, balances, settings, group)
+    contacts: null,    // 관리자만 볼 수 있는 이메일·번호·신청 (contacts 응답)
+    role: '',          // 'admin'(관리자PIN) | 'organizer'(총무PIN)
     sig: '',
     mode: 'home',      // 'home' | 'meal'
     activeId: '',
     dirty: false
   };
   var UI = {
-    newMeal: { date: TM.todayYmd(), place: '', memo: '' },
+    newMeal: { date: TM.todayYmd(), place: '', memo: '', organizer: '' },
     total: '',
     treater: '',
     treat: '',
     treatFrom: 'own',
+    card: '',
+    payer: '',
+    cardAdd: '',
     receipt: null,
     topup: { name: '', kind: 'in', amount: null, date: TM.todayYmd(), memo: '' },
     addCk: '',
     addMember: '',
     addEmail: '',
+    addPhone: '',
+    addBulk: '',
     busy: false
   };
 
@@ -38,8 +46,20 @@
   }
 
   // ───────── 불러오기 ─────────
+  function isAdmin() { return S.role === 'admin'; }
+
+  function loadContacts() {
+    if (!S.pin || !isAdmin()) return Promise.resolve();
+    return TM.post('contacts', { pin: S.pin }).then(function (r) { S.contacts = r.contacts || []; }).catch(function () { /* 서버를 아직 새 버전으로 배포하지 않았으면 연락처 기능만 빠져요 */ });
+  }
+
+  function pendingContacts() {
+    return (S.contacts || []).filter(function (c) { return c.state === 'pending'; });
+  }
+
   function load(opts) {
-    return TM.get('ledger').then(function (d) {
+    return Promise.all([TM.get('ledger'), loadContacts()]).then(function (arr) {
+      var d = arr[0];
       var firstLoad = !S.data;
       S.data = d;
       if (firstLoad) {
@@ -48,7 +68,7 @@
         var keep = d.meals.filter(function (m) { return m.id === saved && m.status !== 'cancelled'; })[0];
         if (un.length) { S.mode = 'meal'; S.activeId = (keep && !isFinal(keep) ? keep : un[0]).id; prefill(active()); }
       }
-      var sig = JSON.stringify(d.meals) + '|' + d.members.join(',');
+      var sig = JSON.stringify(d.meals) + '|' + d.members.join(',') + '|' + (S.contacts || []).map(function (c) { return c.name + c.state + c.reqAt + c.phone; }).join(',');
       var changed = sig !== S.sig;
       S.sig = sig;
       if (opts && opts.force) { render(); return; }
@@ -69,6 +89,8 @@
     UI.treat = m.treat > 0 ? String(m.treat) : '';
     UI.treater = m.treat > 0 ? (m.treater || '') : '';
     UI.treatFrom = m.treat > 0 && m.treatFrom === 'balance' ? 'balance' : 'own';
+    UI.card = m.payer ? PAID : (m.card || '');
+    UI.payer = m.payer || '';
     UI.receipt = null;
   }
 
@@ -101,7 +123,7 @@
   }
 
   function mealRow(m) {
-    var sub = [m.place, m.status === 'open' ? m.checkins.length + '명 체크인' : (m.treatAll ? m.treater + '님이 쏨 · ' + m.count + '명' : m.total ? won(m.total) + (m.treat > 0 ? ' (' + m.treater + ' ' + won(m.treat) + ' 쏨)' : '') + ' · ' + m.count + '명' : '')]
+    var sub = [m.organizer ? '총무 ' + m.organizer : '', m.place, m.status === 'open' ? m.checkins.length + '명 체크인' : (m.treatAll ? m.treater + '님이 쏨 · ' + m.count + '명' : m.total ? won(m.total) + (m.treat > 0 ? ' (' + m.treater + ' ' + won(m.treat) + ' 쏨)' : '') + ' · ' + m.count + '명' : '')]
       .filter(Boolean).join(' · ');
     return '<li data-act="open-meal" data-id="' + esc(m.id) + '" style="cursor:pointer"><div class="who">' + esc(TM.fmtDate(m.date)) +
       '<div class="hint" style="margin:0">' + esc(sub) + '</div></div><div class="right">' + TM.statusBadge(m.status) + '</div></li>';
@@ -109,7 +131,7 @@
 
   // ───────── 로그인 ─────────
   function viewLogin() {
-    return '<div class="card"><h2>총무 확인</h2><p class="hint" style="margin:0 0 12px">구글 시트 “설정” 탭의 총무PIN을 입력해주세요. 이 기기에만 저장돼요.</p>' +
+    return '<div class="card"><h2>총무 확인</h2><p class="hint" style="margin:0 0 12px">구글 시트 “설정” 탭의 총무PIN(충전·명단까지 관리하는 관리자는 관리자PIN)을 입력해주세요. 이 기기에만 저장돼요.</p>' +
       '<input type="password" id="pin" inputmode="numeric" autocomplete="off" placeholder="총무 PIN">' +
       '<div class="btn-row"><button class="btn" data-act="login">들어가기</button></div></div>';
   }
@@ -169,10 +191,12 @@
           '<span class="amt"' + (r.b.balance < 0 ? ' style="color:var(--bad)"' : '') + '>' + won(r.b.balance) + '</span>' +
           (r.b.pending ? '<span class="hint" style="margin:0">대기 ' + won(r.b.pending) + '</span>' : '') +
           (isLow ? '<span class="badge bad">' + (TM.proj(r.b) < 0 ? '마이너스' + (r.b.negDays ? ' ' + r.b.negDays + '일째' : '') : '충전 필요') + (left !== null ? ' · ' + left + '회분' : '') + '</span>' : '') +
-          '<button class="btn ghost sm" data-act="fill-topup" data-name="' + esc(r.name) + '">충전</button></div></li>';
+          (isLow ? '<button class="btn ghost sm" data-act="nudge" data-name="' + esc(r.name) + '">독촉 보내기</button>' : '') +
+          (isAdmin() ? '<button class="btn ghost sm" data-act="fill-topup" data-name="' + esc(r.name) + '">충전</button>' : '') + '</div></li>';
       }).join('') + '</ul>' +
       '<p class="hint">확정된 식사만 차감해요. 경고는 승인 대기분까지 뺀 예상 잔액 기준이에요(한 번 식사 금액 ' + (st.typical ? won(st.typical) : '아직 없음') + ' × 2 이하). 장부 합계가 실제 모임통장 잔액과 맞는지 가끔 비교해 보세요.</p>';
     if (low.length) h += '<div class="btn-row"><button class="btn ghost" data-act="copy-low">충전 안내 문구 복사 (' + low.length + '명)</button></div>';
+    if (!isAdmin()) return h + '<p class="hint">충전·환급 기록은 관리자만 할 수 있어요. 충전이 필요한 사람이 있으면 관리자에게 알려 주세요.</p></div>';
     return h + topupForm() + topupHistory() + '</div>';
   }
 
@@ -196,11 +220,35 @@
       won(st.topup || 50000) + '씩 충전해 주세요.' + (st.note ? '\n' + st.note : '');
   }
 
+  // 회원이 신청한 이메일·휴대폰 번호 승인 대기
+  function contactRequestsCard() {
+    var list = pendingContacts();
+    if (!list.length) return '';
+    return '<div class="card"><h2>연락처 승인 대기 <span class="count">' + list.length + '명</span></h2>' +
+      '<p class="hint" style="margin:0 0 8px">번호가 맞는지 폰 연락처에서 이름을 검색해 확인한 뒤 승인하세요. 모르는 번호면 단톡방이나 개인톡으로 물어보세요.</p><ul class="list">' +
+      list.map(function (c) {
+        return '<li><div class="who">' + esc(c.name) + '<div class="hint" style="margin:0;font-weight:400">' + esc(c.reqPhone) + ' · ' + esc(c.reqEmail) + '</div></div>' +
+          '<div class="right"><button class="btn sm" data-act="approve-contact" data-name="' + esc(c.name) + '">승인</button>' +
+          '<button class="btn ghost sm" data-act="reject-contact" data-name="' + esc(c.name) + '">거절</button></div></li>';
+      }).join('') + '</ul>' +
+      (list.length > 1 ? '<div class="btn-row"><button class="btn ghost" data-act="approve-all">모두 승인 (' + list.length + '명)</button></div>' : '') + '</div>';
+  }
+
+  // 충전이 필요한 한 사람에게 보낼 개인 문구
+  function nudgeMessage(name) {
+    var st = S.data.settings || {}, b = (S.data.balances || {})[name], p = TM.proj(b);
+    return '[' + (S.data.group || '식사 정산') + '] ' + name + '님, 모임통장 ' + (p < 0 ? '잔액이 마이너스(' + won(p) + ')예요.' : '예상 잔액이 ' + won(p) + '이에요.') +
+      ' 다음 식사 전에 ' + won(st.topup || 50000) + '을 충전해 주세요.' + (st.note ? '\n' + st.note : '');
+  }
+
   // ───────── 홈 ─────────
   function viewHome() {
     var d = S.data, nm = UI.newMeal, h = '';
+    h += '<p class="hint" style="margin:0 0 8px">' + (isAdmin() ? '관리자로 들어왔어요 · 충전·환급, 명단, 연락처 승인도 할 수 있어요.' : '총무로 들어왔어요 · 충전·환급과 명단 관리는 관리자가 해요.') + '</p>';
     h += '<div class="card"><h2>새 식사 시작</h2>' +
       '<label class="field" for="nm-date">날짜</label><input type="date" id="nm-date" value="' + esc(nm.date) + '">' +
+      '<label class="field" for="nm-org">오늘 총무 (선택 · 그날 가장 많이 진 사람)</label><select id="nm-org"><option value="">선택 안 함</option>' +
+      d.members.map(function (n) { return '<option value="' + esc(n) + '"' + (n === nm.organizer ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select>' +
       '<label class="field" for="nm-place">장소 (선택)</label><input type="text" id="nm-place" maxlength="40" placeholder="예) 야탑 칼국수" value="' + esc(nm.place) + '">' +
       '<label class="field" for="nm-memo">메모 (선택)</label><input type="text" id="nm-memo" maxlength="100" placeholder="예) 시월 정기모임" value="' + esc(nm.memo) + '">' +
       '<div class="btn-row"><button class="btn ball" data-act="create">식사 시작 · QR 만들기</button></div></div>';
@@ -209,6 +257,8 @@
     if (un.length) {
       h += '<div class="card"><h2>진행 중인 식사 <span class="count">' + un.length + '</span></h2><ul class="list">' + un.map(mealRow).join('') + '</ul></div>';
     }
+    h += contactRequestsCard();
+    h += payerDueCard();
     h += riskBanner();
     h += balanceCard();
 
@@ -218,19 +268,33 @@
         '<p class="hint">눌러서 열면 다시 열기·취소를 할 수 있어요.</p></div>';
     }
 
+    if (isAdmin()) h += cardsCard();
+
     var mailOn = d.hasEmail || {};
+    var phones = {};
+    (S.contacts || []).forEach(function (c) { if (c.phone) phones[c.name] = c.phone; });
+    var notReg = S.contacts ? S.contacts.filter(function (c) { return c.state !== 'ok'; }).map(function (c) { return c.name; }) : [];
     h += '<div class="card"><h2>명단 <span class="count">' + d.members.length + '명</span></h2>' +
+      (S.contacts ? '<p class="hint" style="margin:0 0 8px">연락처 등록 ' + (S.contacts.length - notReg.length) + '/' + S.contacts.length + '명' +
+        (notReg.length ? ' · 아직: ' + notReg.map(esc).join(', ') : ' ✓') + '</p>' : '') +
       (d.members.length
         ? '<div class="chips">' + d.members.map(function (n) {
             return '<span class="chip">' + esc(n) +
-              (mailOn[n] ? '<button data-act="test-mail" data-name="' + esc(n) + '" title="알림 메일 테스트" aria-label="' + esc(n) + ' 알림 메일 테스트">✉</button>' : '') +
-              '<button data-act="rm-member" data-name="' + esc(n) + '" aria-label="' + esc(n) + ' 빼기">✕</button></span>';
+              (phones[n] ? '<a href="tel:' + esc(phones[n].replace(/-/g, '')) + '" title="' + esc(phones[n]) + '로 전화" aria-label="' + esc(n) + ' 전화">📞</a>' : '') +
+ 
+              (isAdmin() && mailOn[n] ? '<button data-act="test-mail" data-name="' + esc(n) + '" title="알림 메일 테스트" aria-label="' + esc(n) + ' 알림 메일 테스트">✉</button>' : '') +
+              (isAdmin() ? '<button data-act="rm-member" data-name="' + esc(n) + '" aria-label="' + esc(n) + ' 빼기">✕</button>' : '') + '</span>';
           }).join('') + '</div>'
         : '<p class="hint" style="margin:0 0 8px">아직 명단이 비어 있어요. 모임 사람들 이름을 추가해주세요.</p>') +
-      '<label class="field" for="am">이름</label><input type="text" id="am" maxlength="20" placeholder="새 이름" value="' + esc(UI.addMember) + '">' +
+      (isAdmin() ? '<label class="field" for="am">이름</label><input type="text" id="am" maxlength="20" placeholder="새 이름" value="' + esc(UI.addMember) + '">' +
       '<label class="field" for="am-email">이메일 (선택 · 충전 알림 메일용)</label><input type="text" id="am-email" inputmode="email" autocomplete="off" placeholder="name@example.com" value="' + esc(UI.addEmail) + '">' +
+      '<label class="field" for="am-phone">휴대폰 (선택)</label><input type="tel" id="am-phone" inputmode="tel" autocomplete="off" placeholder="010-1234-5678" value="' + esc(UI.addPhone) + '">' +
       '<div class="btn-row"><button class="btn ghost" data-act="add-member">추가</button></div>' +
-      '<p class="hint">이메일을 넣어 두면 잔액이 기준 이하가 될 때 그 사람에게 충전 안내 메일이 가요. 이미 있는 이름에 이메일을 넣으려면 같은 이름으로 다시 추가하세요. ✉ 표시를 누르면 테스트 메일을 보내요. 명단에서 빼도 지난 기록은 그대로 남아요.</p></div>';
+      '<details class="meal" style="margin-top:12px"><summary><div class="t">여러 명 한 번에 추가</div><div class="s">카톡 명단 붙여 넣기</div></summary>' +
+      '<p class="hint" style="margin:8px 0">한 줄에 한 명씩 붙여 넣으세요. 1. 2. 같은 번호나 빈 줄, 이미 있는 이름은 알아서 처리돼요.</p>' +
+      '<textarea id="am-bulk" placeholder="홍길동&#10;김철수&#10;이영희">' + esc(UI.addBulk) + '</textarea>' +
+      '<div class="btn-row"><button class="btn" data-act="add-members">한 번에 추가</button></div></details>' +
+      '<p class="hint">이메일을 넣어 두면 잔액이 기준 이하가 될 때 그 사람에게 충전 안내 메일이 가요. 이미 있는 이름에 이메일을 넣으려면 같은 이름으로 다시 추가하세요. ✉ 표시를 누르면 테스트 메일을 보내요. 명단에서 빼도 지난 기록은 그대로 남아요.</p>' : '<p class="hint" style="margin:8px 0 0">명단 추가·수정과 연락처 관리는 관리자가 해요. 명단에 없는 사람이 있으면 관리자에게 알려 주세요.</p>') + '</div>';
 
     h += '<p class="footer-links"><a href="' + esc(TM.pageUrl('ledger.html')) + '">장부 보기</a></p>';
     return h;
@@ -247,10 +311,70 @@
     return '아직 없어요.';
   }
 
+  // ───────── 결제 카드 ─────────
+  function cardList() { return ((S.data && S.data.settings) || {}).cards || []; }
+  function cardRequired() { return !!((S.data && S.data.settings) || {}).cardRequired; }
+  // 마감할 때 결제 방법이 정해졌는지: 카드를 골랐거나, 대납이면 낸 사람을 골랐거나
+  function payChosen() { return UI.card === PAID ? !!UI.payer : !!UI.card; }
+  function paidOptions(m) {
+    var names = S.data.members.slice();
+    return '<option value="">먼저 낸 사람 고르기</option>' + names.map(function (n) { return '<option value="' + esc(n) + '"' + (n === UI.payer ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('');
+  }
+  function cardOptions(cur, blank) {
+    var list = cardList().slice();
+    if (cur && list.indexOf(cur) < 0) list.push(cur);
+    return '<option value="">' + esc(blank) + '</option>' + list.map(function (n) { return '<option value="' + esc(n) + '"' + (n === cur ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('');
+  }
+  // 마감한 식사에서 카드를 잘못 골랐을 때 고치는 칸
+  function cardFix(m) {
+    if (m.payer || (!cardList().length && !m.card)) return '';
+    return '<label class="field" for="card-fix" style="margin-top:0">결제 카드</label><select id="card-fix">' + cardOptions(m.card, '기록 없음') + '</select>' +
+      '<p class="hint" style="margin:4px 0 8px">잘못 골랐다면 여기서 바로 고칠 수 있어요.</p>';
+  }
+  // 관리자만: 결제 카드를 가진 사람 목록 관리
+  function cardsCard() {
+    var list = cardList();
+    var rest = S.data.members.filter(function (n) { return list.indexOf(n) < 0; });
+    return '<div class="card"><h2>결제 카드 주인 <span class="count">' + list.length + '명</span></h2>' +
+      (list.length
+        ? '<div class="chips">' + list.map(function (n) { return '<span class="chip">' + esc(n) + '<button data-act="card-rm" data-name="' + esc(n) + '" aria-label="' + esc(n) + ' 빼기">✕</button></span>'; }).join('') + '</div>'
+        : '<p class="hint" style="margin:0 0 8px">비어 있어요. 비우면 식사를 마감할 때 카드를 받지 않아요.</p>') +
+      (rest.length ? '<div class="row" style="margin-top:12px"><select id="card-add-sel"><option value="">추가할 사람</option>' +
+        rest.map(function (n) { return '<option value="' + esc(n) + '"' + (n === UI.cardAdd ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') +
+        '</select><button class="btn sm fixed" data-act="card-add" style="align-self:center">추가</button></div>' : '') +
+      '<p class="hint">모임통장 카드를 가진 분들이에요. 총무가 식사를 마감할 때 이 중에서 고르고, 통계에도 쓰여요. 이름은 명단에 있어야 해요. 지난 식사 기록은 그대로 남아요.</p></div>';
+  }
+
+  // 대납 안내: 누가 먼저 냈고 돌려줬는지. 돌려줬다는 표시는 관리자만 해요.
+  function payerInfo(m) {
+    if (!m.payer) return '';
+    return '<div class="banner ' + (m.payerDone ? 'ok' : 'bad') + '" style="margin:0 0 8px"><b>' + esc(m.payer) + '님이 본인 카드로 먼저 냈어요 · ' + won(m.payerAmt) + '</b><br>' +
+      (m.payerDone ? '모임통장에서 돌려줬어요 ✓' : '아직 돌려주지 않았어요. 모임통장에서 ' + esc(m.payer) + '님께 ' + won(m.payerAmt) + '을 이체해 주세요.') +
+      (isAdmin() ? '<div class="btn-row" style="margin-top:8px"><button class="btn sm ' + (m.payerDone ? 'ghost' : '') + '" data-act="settle" data-id="' + esc(m.id) + '" data-done="' + (m.payerDone ? '0' : '1') + '">' + (m.payerDone ? '돌려줬다는 표시 취소' : '돌려줬어요 (정산 완료)') + '</button></div>' : '<br><small>돌려줬다는 표시는 관리자가 해요.</small>') + '</div>';
+  }
+  // 총무 페이지 홈: 아직 안 돌려준 대납 목록
+  function payerDueList() {
+    return S.data.meals.filter(function (m) { return m.payer && !m.payerDone && (m.status === 'closed' || m.status === 'confirmed' || m.status === 'disputed'); });
+  }
+  function payerDueCard() {
+    var list = payerDueList();
+    if (!list.length) return '';
+    var sum = {};
+    list.forEach(function (m) { sum[m.payer] = (sum[m.payer] || 0) + m.payerAmt; });
+    return '<div class="banner bad"><b>대납 정산 필요 ' + list.length + '건</b><div class="hint" style="margin:4px 0 6px;color:inherit">' +
+      Object.keys(sum).map(function (n) { return esc(n) + '님께 ' + won(sum[n]); }).join(' · ') + ' 이체</div><ul class="list" style="margin:0">' +
+      list.map(function (m) {
+        return '<li><div class="who" data-act="open-meal" data-id="' + esc(m.id) + '" style="cursor:pointer">' + esc(m.payer) + ' · ' + won(m.payerAmt) +
+          '<div class="hint" style="margin:0;font-weight:400">' + esc(TM.fmtDate(m.date)) + (m.place ? ' · ' + esc(m.place) : '') + '</div></div>' +
+          '<div class="right">' + (isAdmin() ? '<button class="btn sm" data-act="settle" data-id="' + esc(m.id) + '" data-done="1">돌려줬어요</button>' : '') + '</div></li>';
+      }).join('') + '</ul>' + (isAdmin() ? '' : '<div class="hint" style="margin:6px 0 0;color:inherit">이체를 확인하고 \'돌려줬어요\'를 누르는 건 관리자가 해요.</div>') + '</div>';
+  }
+
   // 영수증 총액·쏜 금액 안내와 영수증 보기 버튼
   function amountInfo(m) {
     var t = TM.treatLine(m);
     var h = t ? '<p class="hint" style="margin:0 0 6px">' + t + '</p>' : '';
+    if (m.id && !m.treatAll) h += payerInfo(m) + cardFix(m);
     if (m.hasReceipt) h += '<p class="hint" style="margin:0 0 6px"><a href="#" data-act="show-receipt">영수증 사진 보기</a></p>';
     return h;
   }
@@ -266,6 +390,9 @@
       '<button class="btn ghost sm" data-act="copy-msg">단톡방 문구 복사</button></div></div>';
 
     var remain = S.data.members.filter(function (n) { return names.indexOf(n) < 0; });
+    h += '<div class="card"><h2>총무</h2><select id="org-sel"><option value="">총무 선택 (선택사항)</option>' +
+      S.data.members.map(function (n) { return '<option value="' + esc(n) + '"' + (n === m.organizer ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') +
+      '</select><p class="hint" style="margin:6px 0 0">그날 식사하는 사람 중 경기에서 가장 많이 진 사람(같으면 나이 어린 사람)이에요. 기록에 남아요.</p></div>';
     h += '<div class="card"><h2>체크인 <span class="count">' + m.checkins.length + '명</span></h2>';
     h += names.length
       ? '<div class="chips">' + names.map(function (n) {
@@ -287,6 +414,9 @@
       '<p class="hint" id="receipt-status" style="margin:6px 0 0">' + receiptStatus(m) + '</p>' +
       '<label class="field" for="total" style="margin-top:12px">영수증 총액 (원)</label>' +
       '<input type="tel" id="total" inputmode="numeric" placeholder="예) 112000" value="' + esc(UI.total) + '">' +
+      '<label class="field" for="card-sel" style="margin-top:12px">결제한 카드 ' + (cardRequired() ? '(필수)' : '(선택)') + '</label><select id="card-sel">' + cardOptions(UI.card === PAID ? '' : UI.card, '카드 주인 고르기') + '<option value="' + PAID + '"' + (UI.card === PAID ? ' selected' : '') + '>회원이 본인 카드로 먼저 냈어요 (대납)</option></select>' +
+        (UI.card === PAID ? '<label class="field" for="payer-sel">먼저 낸 사람</label><select id="payer-sel">' + paidOptions(m) + '</select><p class="hint" style="margin:6px 0 0">모임통장에서 그 분께 이 식사 결제액을 돌려줘야 해요. 돌려주면 관리자가 정산 완료로 표시해요.</p>'
+          : '<p class="hint" style="margin:6px 0 0">모임통장 카드를 누구 것으로 긁었는지 골라요. 전액을 본인 카드로 쏜 날은 비워 두세요.</p>') +
       '<details class="opt"' + (UI.treat || UI.treater || UI.treatFrom === 'balance' ? ' open' : '') + '><summary>이 중 일부(또는 전부)를 누가 쐈나요? (선택)</summary>' +
       '<label class="field" for="treatfrom">어떻게 쐈나요?</label>' +
       '<select id="treatfrom"><option value="own"' + (UI.treatFrom !== 'balance' ? ' selected' : '') + '>쏜 사람이 본인 카드로 따로 냈어요 (차감 없음)</option>' +
@@ -414,6 +544,8 @@
     if (req && !UI.receipt && !m.hasReceipt) { pv.textContent = '영수증 사진을 올려주세요.'; btn.disabled = true; return; }
     var pay = total - treat;
     if (fromBal && names.indexOf(treater) < 0) { pv.textContent = '잔액으로 쏘는 사람은 체크인한 사람이어야 해요. 이름을 확인해주세요.'; btn.disabled = true; return; }
+    if (!(pay === 0 && !fromBal) && UI.card === PAID && !UI.payer) { pv.textContent = '먼저 낸 사람을 골라주세요.'; btn.disabled = true; return; }
+    if (!(pay === 0 && !fromBal) && cardRequired() && !payChosen()) { pv.textContent = '결제한 카드를 골라주세요.'; btn.disabled = true; return; }
     if (pay === 0 && !fromBal) {
       pv.innerHTML = esc(treater) + '님이 전액 쐈어요. 아무도 차감되지 않고 바로 확정돼요.';
       btn.disabled = false;
@@ -452,8 +584,14 @@
 
   function logout() {
     TM.store.del('pin');
-    S.pin = ''; S.data = null; S.sig = ''; S.mode = 'home'; S.activeId = '';
+    S.pin = ''; S.role = ''; S.data = null; S.contacts = null; S.sig = ''; S.mode = 'home'; S.activeId = '';
     render();
+  }
+
+  // '나가기' 버튼: PIN을 지우고 앱 홈으로 돌아가요. (PIN이 틀려서 로그인 화면으로 돌아갈 때는 logout 만 씁니다)
+  function leave() {
+    logout();
+    location.href = TM.pageUrl('index.html');
   }
 
   function openMeal(id) {
@@ -478,22 +616,23 @@
         if (!pin) { TM.toast('PIN을 입력해주세요.', true); return; }
         S.pin = pin;
         UI.busy = true;
-        TM.post('verify', { pin: pin }).then(function () {
+        TM.post('verify', { pin: pin }).then(function (v) {
+          S.role = v.role || 'admin'; // 예전 서버는 역할을 안 알려줘요(PIN 하나였으니 관리자로 취급)
           TM.store.set('pin', pin);
           return load({ force: true }).then(startPolling);
         }).catch(function (err) {
-          S.pin = ''; TM.store.del('pin');
+          S.pin = ''; S.role = ''; TM.store.del('pin');
           TM.toast(err.message, true);
         }).finally(function () { UI.busy = false; });
         break;
       }
-      case 'logout': logout(); break;
+      case 'logout': leave(); break;
       case 'home': S.mode = 'home'; render(); break;
       case 'open-meal': openMeal(b.getAttribute('data-id')); break;
 
       case 'create':
         run(pinPost('createMeal', UI.newMeal), '식사를 시작했어요.').then(function (res) {
-          if (res && res.meal) { UI.newMeal.place = ''; UI.newMeal.memo = ''; openMeal(res.meal.id); }
+          if (res && res.meal) { UI.newMeal.place = ''; UI.newMeal.memo = ''; UI.newMeal.organizer = ''; openMeal(res.meal.id); }
         });
         break;
 
@@ -541,6 +680,11 @@
         var names = m.checkins.map(function (c) { return c.name; });
         var fromBal = UI.treatFrom === 'balance' && treat > 0;
         if (fromBal && names.indexOf(treater) < 0) { TM.toast('잔액으로 쏘는 사람은 체크인한 사람이어야 해요.', true); return; }
+        var usesCard = !(pay === 0 && !fromBal);
+        var payerName = usesCard && UI.card === PAID ? UI.payer : '';
+        var cardName = usesCard && UI.card !== PAID ? UI.card : '';
+        if (usesCard && UI.card === PAID && !payerName) { TM.toast('먼저 낸 사람을 골라주세요.', true); return; }
+        if (usesCard && cardRequired() && !cardName && !payerName) { TM.toast('결제한 카드를 골라주세요.', true); return; }
         var r = TM.computeShares(pay, names);
         if (!r) return;
         if (fromBal) r.amounts[treater] += treat; // 쏜 사람은 자기 몫 + 쏜 금액
@@ -558,7 +702,7 @@
           : (treat > 0 ? '영수증 ' + won(total) + ' 중 ' + treater + '님이 ' + won(treat) + ' 쏨\n나눌 금액 ' + won(pay) : '총 ' + won(total)) +
             ' · ' + names.length + '명\n인당 ' + TM.perPersonText(r) + '\n\n마감하고 승인 요청을 보낼까요?';
         if (sf.hard.length) {
-          alert('이 식사로 잔액이 마이너스가 되는 사람이 있어서 마감할 수 없어요:\n' + sf.hard.map(reasonText).join('\n') + '\n\n먼저 충전을 받아 \'충전 기록\'을 남긴 뒤 다시 마감해 주세요.');
+          alert('이 식사로 잔액이 마이너스가 되는 사람이 있어서 마감할 수 없어요:\n' + sf.hard.map(reasonText).join('\n') + '\n\n' + (isAdmin() ? '먼저 충전을 받아 \'충전 기록\'을 남긴 뒤 다시 마감해 주세요.' : '그 분이 모임통장에 입금하고 관리자가 충전을 기록한 뒤에 다시 마감해 주세요.'));
           return;
         }
         if (sf.soft.length) {
@@ -569,16 +713,19 @@
               ? '\n\n마이너스가 된 지 ' + (st0.graceDays || 7) + '일 안에 충전하지 않으면 그 분이 낀 식사는 마감할 수 없어요.\n\n마감할까요?'
               : '\n\n마이너스는 다른 회원의 충전금을 쓰는 거예요. 먼저 충전을 받아 기록한 뒤 마감하길 권해요.\n\n그래도 지금 마감할까요?');
         }
+        if (m.organizer && names.indexOf(m.organizer) < 0 && !confirm('총무로 기록된 ' + m.organizer + '님이 체크인하지 않았어요.\n총무는 식사하는 사람 중에서 정하는 게 규칙이에요. 그래도 마감할까요?')) return;
+        if (cardName) msg = '결제 카드: ' + cardName + '\n' + msg;
+        if (payerName) msg = payerName + '님이 본인 카드로 먼저 냄 (대납) → 마감 뒤 모임통장에서 돌려줘야 해요\n' + msg;
         if (!confirm(msg)) return;
         var job = (UI.receipt
           ? pinPost('uploadReceipt', { mealId: m.id, image: UI.receipt }).then(function () { UI.receipt = null; })
           : Promise.resolve())
           .then(function () {
-            return pinPost('closeMeal', { mealId: m.id, total: total, treat: treat, treater: treater, treatFrom: fromBal ? 'balance' : 'own', force: sf.soft.length > 0 });
+            return pinPost('closeMeal', { mealId: m.id, total: total, treat: treat, treater: treater, treatFrom: fromBal ? 'balance' : 'own', card: cardName, payer: payerName, force: sf.soft.length > 0 });
           })
           .then(function (res) {
             if (res && res.needTopup) throw new Error('잔액이 부족한 사람이 있어요: ' + res.needTopup.map(function (x) { return x.name; }).join(', ') + '. 충전을 먼저 기록해 주세요.');
-            UI.treat = ''; UI.treater = ''; UI.treatFrom = 'own';
+            UI.treat = ''; UI.treater = ''; UI.treatFrom = 'own'; UI.card = ''; UI.payer = '';
             return res;
           });
         run(job, pay === 0 && !fromBal ? '쏨으로 기록했어요.' : '승인 요청을 보냈어요.');
@@ -603,10 +750,56 @@
         var name = (inp.value || '').trim();
         if (!name) { TM.toast('이름을 입력해주세요.', true); return; }
         var mail = (document.getElementById('am-email').value || '').trim();
-        UI.addMember = ''; UI.addEmail = '';
-        run(pinPost('addMember', { name: name, email: mail }), name + '님을 추가했어요.');
+        var tel = (document.getElementById('am-phone').value || '').trim();
+        UI.addMember = ''; UI.addEmail = ''; UI.addPhone = '';
+        run(pinPost('addMember', { name: name, email: mail, phone: tel }), name + '님을 추가했어요.');
         break;
       }
+      case 'add-members': {
+        var bulk = (document.getElementById('am-bulk').value || '').trim();
+        if (!bulk) { TM.toast('이름을 붙여 넣어주세요.', true); return; }
+        if (UI.busy) return;
+        UI.busy = true;
+        pinPost('addMembers', { names: bulk }).then(function (res) {
+          UI.addBulk = '';
+          TM.toast(res.added.length + '명을 추가했어요.' + (res.existed.length ? ' (이미 있는 ' + res.existed.length + '명은 건너뛰었어요)' : ''));
+          return load({ force: true });
+        }).catch(function (err) { TM.toast(err.message, true); }).finally(function () { UI.busy = false; });
+        break;
+      }
+      case 'settle': {
+        var sid = b.getAttribute('data-id') || (active() || {}).id;
+        var done = b.getAttribute('data-done') !== '0';
+        var sm = S.data.meals.filter(function (x) { return x.id === sid; })[0];
+        if (!sm) return;
+        if (done && !confirm(sm.payer + '님께 ' + won(sm.payerAmt) + '을 모임통장에서 돌려주셨나요? 이체를 확인하셨으면 \'확인\'을 누르세요.')) return;
+        run(pinPost('settlePayer', { mealId: sid, done: done }), done ? '정산 완료로 표시했어요.' : '표시를 취소했어요.');
+        break;
+      }
+      case 'card-add': {
+        var addN = UI.cardAdd;
+        if (!addN) { TM.toast('추가할 사람을 골라주세요.', true); return; }
+        UI.cardAdd = '';
+        run(pinPost('setCards', { cards: cardList().concat([addN]).join(',') }), addN + '님을 결제 카드 주인에 추가했어요.');
+        break;
+      }
+      case 'card-rm': {
+        var rmN = b.getAttribute('data-name');
+        if (!confirm(rmN + '님을 결제 카드 주인에서 뺄까요? 지난 식사 기록은 그대로 남아요.')) return;
+        run(pinPost('setCards', { cards: cardList().filter(function (n) { return n !== rmN; }).join(',') }), rmN + '님을 뺐어요.');
+        break;
+      }
+      case 'approve-contact':
+        run(pinPost('approveContact', { name: b.getAttribute('data-name') }), b.getAttribute('data-name') + '님 연락처를 승인했어요.');
+        break;
+      case 'reject-contact':
+        if (!confirm(b.getAttribute('data-name') + '님의 신청을 거절할까요? 다시 신청할 수 있어요.')) return;
+        run(pinPost('rejectContact', { name: b.getAttribute('data-name') }), '신청을 거절했어요.');
+        break;
+      case 'approve-all':
+        if (!confirm('대기 중인 신청 ' + pendingContacts().length + '명을 모두 승인할까요? 번호가 맞는지 확인하셨나요?')) return;
+        run(pinPost('approveContact', { all: true }), '모두 승인했어요.');
+        break;
       case 'fill-topup':
         UI.topup.name = b.getAttribute('data-name');
         UI.topup.kind = 'in';
@@ -633,6 +826,18 @@
         if (!confirm('이 충전 기록을 취소할까요?')) return;
         run(pinPost('removeTopup', { id: b.getAttribute('data-id') }), '기록을 취소했어요.');
         break;
+      case 'nudge': {
+        var nn = b.getAttribute('data-name'), txt = nudgeMessage(nn);
+        if (navigator.share) {
+          navigator.share({ text: txt }).catch(function (err) {
+            if (err && err.name === 'AbortError') return; // 공유창을 닫았을 때
+            TM.copy(txt).then(function () { TM.toast(nn + '님께 보낼 문구를 복사했어요.'); }, function () { TM.toast('복사하지 못했어요.', true); });
+          });
+        } else {
+          TM.copy(txt).then(function () { TM.toast(nn + '님께 보낼 문구를 복사했어요. 카톡에 붙여넣으세요.'); }, function () { TM.toast('복사하지 못했어요.', true); });
+        }
+        break;
+      }
       case 'copy-low':
         TM.copy(lowMessage()).then(function () { TM.toast('충전 안내 문구를 복사했어요.'); }, function () { TM.toast('복사하지 못했어요.', true); });
         break;
@@ -676,6 +881,8 @@
       updatePreview();
     } else if (t.id === 'am') UI.addMember = t.value;
     else if (t.id === 'am-email') UI.addEmail = t.value;
+    else if (t.id === 'am-phone') UI.addPhone = t.value;
+    else if (t.id === 'am-bulk') UI.addBulk = t.value;
     else if (t.id === 'tp-amount') {
       var dg = t.value.replace(/[^\d]/g, '');
       if (dg !== t.value) t.value = dg;
@@ -687,6 +894,10 @@
     var t = e.target;
     if (t.id === 'addck') UI.addCk = t.value;
     if (t.id === 'treater') UI.treater = t.value;
+    if (t.id === 'card-sel') { UI.card = t.value; if (t.value !== PAID) UI.payer = ''; render(); }
+    if (t.id === 'payer-sel') { UI.payer = t.value; updatePreview(); }
+    if (t.id === 'card-add-sel') UI.cardAdd = t.value;
+    if (t.id === 'card-fix') { var cm = active(); if (cm) run(pinPost('setCard', { mealId: cm.id, card: t.value }), t.value ? '결제 카드를 ' + t.value + '님으로 고쳤어요.' : '결제 카드 기록을 지웠어요.'); }
     if (t.id === 'treatfrom') { UI.treatFrom = t.value === 'balance' ? 'balance' : 'own'; render(); }
     if (t.id === 'receipt-file' && t.files && t.files[0]) {
       var st1 = document.getElementById('receipt-status');
@@ -700,6 +911,8 @@
     else if (t.id === 'tp-kind') { UI.topup.kind = t.value; UI.topup.amount = null; render(); }
     else if (t.id === 'tp-date') UI.topup.date = t.value || TM.todayYmd();
     else if (t.id === 'nm-date') UI.newMeal.date = t.value || TM.todayYmd();
+    else if (t.id === 'nm-org') UI.newMeal.organizer = t.value;
+    else if (t.id === 'org-sel') { var mm = active(); if (mm) run(pinPost('setOrganizer', { mealId: mm.id, name: t.value }), '총무를 ' + (t.value ? t.value + '님으로 ' : '비우도록 ') + '기록했어요.'); }
   });
 
   app.addEventListener('keydown', function (e) {
@@ -717,7 +930,7 @@
   // 위쪽 링크(장부 / 나가기)도 같은 처리
   document.getElementById('toplinks').addEventListener('click', function (e) {
     var b = e.target.closest('[data-act="logout"]');
-    if (b) logout();
+    if (b) leave();
   });
 
   setInterval(function () {
@@ -739,7 +952,8 @@
 
   function start() {
     if (!S.pin) { render(); return; }
-    load({ force: true }).then(startPolling).catch(function (err) {
+    TM.post('verify', { pin: S.pin }).then(function (v) { S.role = v.role || 'admin'; }).then(function () { return load({ force: true }); }).then(startPolling).catch(function (err) {
+      if (/PIN/.test(err.message)) { logout(); return; } // 저장된 PIN이 바뀌었으면 다시 입력
       app.innerHTML = '<div class="card center"><div class="banner bad">' + esc(err.message) + '</div>' +
         '<button class="btn ghost" id="retry">다시 시도</button></div>';
       document.getElementById('retry').onclick = start;

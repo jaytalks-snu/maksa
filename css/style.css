@@ -252,3 +252,15 @@ a[data-receipt]:active, a[data-act="show-receipt"]:active { opacity: .8; }
 @media (prefers-color-scheme: dark) {
   a[data-receipt], a[data-act="show-receipt"] { background: var(--ball); color: #1b2a24; }
 }
+
+/* 명단의 전화 걸기 링크 */
+.chip a { color: var(--court-2); text-decoration: none; font-size: 14px; line-height: 1; padding: 0 0 0 2px; }
+@media (prefers-color-scheme: dark) { .chip a { color: var(--ball); } }
+
+/* 통계 순위 */
+.rk { display: inline-block; min-width: 30px; font-weight: 800; }
+.stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 4px; }
+.stat-grid > div { background: rgba(0,0,0,.04); border-radius: 12px; padding: 10px 12px; }
+.stat-grid b { display: block; font-size: 18px; }
+.stat-grid small { color: var(--muted, #667); }
+@media (prefers-color-scheme: dark) { .stat-grid > div { background: rgba(255,255,255,.07); } }
