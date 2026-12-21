@@ -575,7 +575,7 @@
     // 식사를 시작하는 사람이 곧 총무예요. 이 폰에 가입된 내 이름이 있으면 그 이름으로 고정하고, 없으면 먼저 이름을 골라야 해요.
     var me = myMember();
     h += '<p class="hint" style="margin:0 0 8px">' + (isAdmin() ? '관리자로 들어왔어요 · 충전·환급, 명단, 연락처 승인도 할 수 있어요.' : isPayer() ? '결제 담당으로 들어왔어요 · 입금을 확인해 충전을 기록할 수 있어요. 환급과 명단 관리는 관리자가 해요.' : '총무로 들어왔어요 · 충전·환급과 명단 관리는 관리자나 결제 담당이 해요.') + '</p>';
-    h += '<p class="hint" style="margin:0 0 8px"><a href="qr.html">앱 설치 QR 보여주기</a> · 처음 오신 분이 폰 카메라로 찍으면 바로 열려요.</p>';
+    h += '<p class="hint" style="margin:0 0 8px"><a href="qr.html" data-qr>앱 설치 QR 보여주기</a> · 처음 오신 분이 폰 카메라로 찍으면 바로 열려요.</p>';
     h += todoStrip();
     var all = unfinished();
     var mineUn = me ? all.filter(function (m) { return m.organizer === me; }) : [];

@@ -21,10 +21,11 @@
       '<p style="margin:12px 0 2px;font-size:17px;font-weight:800">폰 카메라로 이 QR을 찍어 주세요</p>' +
       '<p class="hint" style="margin:0">열린 화면에서 <b>이름을 고르고 참여</b>한 뒤, <b>홈 화면에 추가</b>하면 앱처럼 쓸 수 있어요.</p>' +
       '<p class="hint" style="margin:10px 0 0;word-break:break-all">' + esc(url) + '</p>' +
-      '<div class="btn-row" style="margin:10px 0 0"><button class="btn ghost" id="qr-copy">주소 복사</button></div>' +
+      '<div class="btn-row" style="margin:10px 0 0"><button class="btn ghost" id="qr-copy">주소 복사</button><a class="btn" style="text-decoration:none;text-align:center" href="index.html">홈으로</a></div>' +
     '</div>' +
     '<div class="card"><h2>홈 화면에 추가하는 방법</h2>' +
-      '<p style="margin:0 0 6px"><b>아이폰</b> 사파리·크롬: 공유 버튼(□에서 ↑ 화살표) → 메뉴를 위로 올려 <b>홈 화면에 추가</b> → <b>추가</b></p>' +
+      '<p style="margin:0 0 6px"><b>아이폰 사파리</b>: 오른쪽 아래 ⋯ → 공유 → 더 보기 → <b>홈 화면에 추가</b> → <b>추가</b></p>' +
+      '<p style="margin:0 0 6px"><b>아이폰 크롬</b>: 주소창 왼쪽 끝 공유 버튼 → 더 보기 → <b>홈 화면에 추가</b> → <b>추가</b></p>' +
       '<p style="margin:0"><b>안드로이드</b> 크롬: 오른쪽 위 ⋮ 메뉴 → <b>홈 화면에 추가</b>(또는 앱 설치)</p></div>';
   document.getElementById('qr-copy').addEventListener('click', function () {
     TM.copy(url).then(function () { TM.toast('주소를 복사했어요.'); }, function () { TM.toast('복사하지 못했어요.', true); });

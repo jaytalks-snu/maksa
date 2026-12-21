@@ -51,6 +51,11 @@
   // 이메일·휴대폰 번호 등록 신청. 승인 전에는 저장되지 않고, 이미 등록된 사람은 바꿀 수 없어요.
   function isLocked(d, me) { return !!(me && d && d.contact && d.contact[me] === 'ok'); }
 
+  // 처음 오신 분께 앱을 알려 줄 때 누구나 쓸 수 있도록 홈 맨 아래에 둬요. 누르면 지금 화면 위에 QR 창이 떠요.
+  function qrLink() {
+    return '<p class="footer-links" style="margin:4px 0 0;text-align:center"><a href="qr.html" data-qr>새로 오신 분께 앱 알려주기 (QR)</a></p>';
+  }
+
   function contactCard(d, me) {
     if (!d.contact) return ''; // 서버가 아직 새 버전이 아니면 이 기능은 숨겨요
     var st = d.contact[me] || '';
@@ -455,7 +460,7 @@
       return;
     }
     setRest(true);
-    el.innerHTML = meCard(d, me) + donPromptCard(d, me) + orgCard(d, me) + topupCard(d, me) + donateCard(d, me) + histCard(d, me) + contactCard(d, me);
+    el.innerHTML = meCard(d, me) + donPromptCard(d, me) + orgCard(d, me) + topupCard(d, me) + donateCard(d, me) + histCard(d, me) + contactCard(d, me) + qrLink();
   }
 
   function load() {

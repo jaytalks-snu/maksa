@@ -318,11 +318,68 @@
     return base + file + (query ? '?' + query : '');
   };
 
+  // ───────── 앱 설치 QR 창 ─────────
+  // 새로 오신 분께 보여 줄 QR 을 지금 보던 화면 위에 띄워요. 다른 페이지로 넘어가지 않아서 입력하던 내용이 그대로 남고, 닫으면 제자리로 돌아와요.
+  // QR 그리는 코드는 용량이 커서 이 창을 처음 열 때만 불러와요. data-qr 가 붙은 링크는 어느 화면에서나 이 창을 열어요(실패하면 qr.html 로 넘어가요).
+  TM.appUrl = function () { return location.origin + location.pathname.replace(/[^\/]*$/, ''); };
+  function loadQrLib() {
+    return new Promise(function (resolve, reject) {
+      if (typeof qrcode === 'function') return resolve();
+      var sc = document.createElement('script');
+      sc.src = TM.pageUrl('js/qrcode.js');
+      sc.onload = function () { typeof qrcode === 'function' ? resolve() : reject(new Error('qr')); };
+      sc.onerror = function () { reject(new Error('qr')); };
+      document.head.appendChild(sc);
+    });
+  }
+  TM.closeQr = function () {
+    var o = document.getElementById('tm-qr');
+    if (o && o.parentNode) o.parentNode.removeChild(o);
+  };
+  TM.showQr = function () {
+    if (document.getElementById('tm-qr')) return Promise.resolve(true);
+    var url = TM.appUrl();
+    return loadQrLib().then(function () {
+      var q = qrcode(0, 'M');
+      q.addData(url);
+      q.make();
+      return q.createSvgTag({ cellSize: 6, margin: 2, scalable: true });
+    }).catch(function () { return ''; }).then(function (svg) {
+      if (document.getElementById('tm-qr')) return true;
+      var o = document.createElement('div');
+      o.id = 'tm-qr'; o.className = 'inst-guide'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', '앱 설치 QR');
+      var safe = url.replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; });
+      o.innerHTML = '<div class="box" style="text-align:center">' +
+        '<h3>앱 설치 QR</h3>' +
+        (svg ? '<div class="qr-box" id="qr-box">' + svg + '</div>' : '<p class="hint" style="margin:0 0 8px">QR을 만들 수 없어요. 아래 주소를 복사해서 보내 주세요.</p>') +
+        '<p style="margin:0 0 2px;font-size:17px;font-weight:800">폰 카메라로 이 QR을 찍어 주세요</p>' +
+        '<p class="hint" style="margin:0">열린 화면에서 <b>이름을 고르고 참여</b>한 뒤, <b>홈 화면에 추가</b>하면 앱처럼 쓸 수 있어요. (아이폰은 첫 화면의 <b>그림으로 보기</b>를 눌러 보세요.)</p>' +
+        '<p class="hint" style="margin:8px 0 0;word-break:break-all">' + safe + '</p>' +
+        '<div class="btn-row" style="margin:10px 0 0"><button class="btn ghost" data-qr-copy>주소 복사</button><button class="btn" data-qr-close>닫기</button></div></div>';
+      document.body.appendChild(o);
+      return true;
+    });
+  };
+  if (typeof document !== 'undefined') {
+    document.addEventListener('click', function (e) {
+      var t = e.target && e.target.closest ? e.target : null;
+      if (!t) return;
+      var open = t.closest('[data-qr]');
+      if (open) { e.preventDefault(); TM.showQr(); return; }
+      if (t.closest('[data-qr-copy]')) {
+        e.preventDefault();
+        TM.copy(TM.appUrl()).then(function () { TM.toast('주소를 복사했어요.'); }, function () { TM.toast('복사하지 못했어요.', true); });
+        return;
+      }
+      if (t.closest('[data-qr-close]') || t.id === 'tm-qr') { e.preventDefault(); TM.closeQr(); }
+    });
+  }
+
   // ───────── 새 버전 확인 ─────────
   // 홈 화면 앱은 닫아도 메모리에 남아 옛 화면을 그대로 보여줄 때가 있어요. 앱을 열거나 다시 켤 때마다 version.json 을 확인해서,
   // 지금 화면과 다르면 "새 버전이 있어요" 안내를 띄워요. 입력 중인 내용이 사라지지 않도록 저절로 새로고침하지는 않아요.
   // 업데이트할 때마다 version.json 의 v 와 아래 숫자를 같은 값으로 올려요.
-  TM.VERSION = '74';
+  TM.VERSION = '75';
   var lastCheck = 0;
   TM.checkVersion = function (force) {
     if (typeof document === 'undefined' || typeof fetch !== 'function') return Promise.resolve(false);
