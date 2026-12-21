@@ -365,13 +365,25 @@
 
   // ───────── 홈 화면에 앱으로 설치하도록 안내 ─────────
   var instEl = document.getElementById('install');
-  var Inst = { evt: null };
+  var Inst = { evt: null, guide: false };
   function inStandalone() {
     try { return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true; } catch (e) { return false; }
   }
   function instHidden() {
     var t = parseInt(TM.store.get('installHide') || '0', 10);
     return isFinite(t) && t > 0 && Date.now() - t < 3 * 86400000; // 닫으면 3일 동안 안 보여요
+  }
+  // 아이폰: 그림으로 보는 3단계 안내. 사파리는 화면 아래, 크롬은 주소창 오른쪽 위를 화살표로 가리켜요.
+  var SHARE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="#1b2a24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3"/><path d="M8 7l4-4 4 4"/><path d="M7 10H6a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2h-1"/></svg>';
+  var ADD_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="#1b2a24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8v8M8 12h8"/></svg>';
+  function iosGuideHtml(ua) {
+    var chrome = /CriOS/.test(ua);
+    return '<div class="inst-guide" data-act="inst-guide-x" role="dialog" aria-label="홈 화면에 추가하는 방법"><div class="box"><h3>홈 화면에 추가하는 방법</h3>' +
+      '<div class="step"><span class="num">1</span><span class="pic">' + SHARE_SVG + '</span><span class="txt"><b>공유 버튼</b>을 누르세요.<br>' + (chrome ? '크롬은 주소창 오른쪽 위에 있어요.' : '사파리는 화면 아래 가운데에 있어요.') + '</span></div>' +
+      '<div class="step"><span class="num">2</span><span class="pic">' + ADD_SVG + '</span><span class="txt">나온 메뉴를 <b>위로 올려서</b> <b>홈 화면에 추가</b>를 찾아 누르세요.</span></div>' +
+      '<div class="step"><span class="num">3</span><span class="pic"><b style="color:#0a84ff;font-size:15px">추가</b></span><span class="txt">오른쪽 위 <b>추가</b>를 누르면 끝이에요. 다음부터는 홈 화면의 아이콘을 누르세요.</span></div>' +
+      '<div class="btn-row" style="margin:10px 0 0"><button class="btn" data-act="inst-guide-x">알겠어요</button></div></div></div>' +
+      '<div class="inst-arrow ' + (chrome ? 'up' : 'down') + '" aria-hidden="true">' + (chrome ? '↑' : '↓') + '</div>';
   }
   function installHtml() {
     if (inStandalone() || instHidden()) return '';
@@ -389,7 +401,7 @@
     if (/iPhone|iPad|iPod/.test(ua)) {
       return '<div class="banner ok" style="margin:0 0 12px"><b>홈 화면에 추가하면 앱처럼 열려요.</b><br>사파리·크롬 모두 같은 방법이에요. ' +
         '화면의 <b>공유 버튼</b>(□에서 ↑ 화살표)을 누르고, 메뉴를 위로 올려 <b>홈 화면에 추가</b> → <b>추가</b>를 누르세요.' +
-        '<div class="btn-row" style="margin:8px 0 0">' + x + '</div></div>';
+        '<div class="btn-row" style="margin:8px 0 0"><button class="btn sm" data-act="inst-guide">그림으로 보기</button>' + x + '</div></div>' + (Inst.guide ? iosGuideHtml(ua) : '');
     }
     return '';
   }
@@ -401,7 +413,9 @@
     if (!b) return;
     e.preventDefault();
     var a = b.getAttribute('data-act');
-    if (a === 'inst-x') { TM.store.set('installHide', String(Date.now())); renderInstall(); }
+    if (a === 'inst-x') { TM.store.set('installHide', String(Date.now())); Inst.guide = false; renderInstall(); }
+    else if (a === 'inst-guide') { Inst.guide = true; renderInstall(); }
+    else if (a === 'inst-guide-x') { Inst.guide = false; renderInstall(); }
     else if (a === 'inst-copy') { TM.copy(location.origin + location.pathname).then(function () { TM.toast('주소를 복사했어요. 사파리나 크롬에 붙여 넣으세요.'); }, function () { TM.toast('복사하지 못했어요.', true); }); }
     else if (a === 'inst-go' && Inst.evt) {
       var ev = Inst.evt; Inst.evt = null;

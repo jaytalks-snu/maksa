@@ -318,6 +318,59 @@
     return base + file + (query ? '?' + query : '');
   };
 
+  // ───────── 새 버전 확인 ─────────
+  // 홈 화면 앱은 닫아도 메모리에 남아 옛 화면을 그대로 보여줄 때가 있어요. 앱을 열거나 다시 켤 때마다 version.json 을 확인해서,
+  // 지금 화면과 다르면 "새 버전이 있어요" 안내를 띄워요. 입력 중인 내용이 사라지지 않도록 저절로 새로고침하지는 않아요.
+  // 업데이트할 때마다 version.json 의 v 와 아래 숫자를 같은 값으로 올려요.
+  TM.VERSION = '72';
+  var lastCheck = 0;
+  TM.checkVersion = function (force) {
+    if (typeof document === 'undefined' || typeof fetch !== 'function') return Promise.resolve(false);
+    var now = Date.now();
+    if (!force && now - lastCheck < 60000) return Promise.resolve(false); // 1분에 한 번만
+    lastCheck = now;
+    var url = TM.pageUrl('version.json', 't=' + now);
+    return fetch(url, { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
+      var v = j && j.v ? String(j.v) : '';
+      if (!v || v === TM.VERSION || document.getElementById('tm-update')) return false;
+      var bar = document.createElement('div');
+      bar.id = 'tm-update';
+      bar.className = 'upd';
+      bar.setAttribute('role', 'status');
+      bar.innerHTML = '<span>새 버전이 있어요.</span><button type="button" data-upd="go">새로고침</button><button type="button" data-upd="x" class="ghost">나중에</button>';
+      bar.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-upd]');
+        if (!b) return;
+        if (b.getAttribute('data-upd') === 'x') { bar.remove(); return; }
+        TM.reloadFresh();
+      });
+      document.body.appendChild(bar);
+      return true;
+    }).catch(function () { return false; });
+  };
+  // 낡은 임시 저장분을 비우고 새로 불러와요
+  TM.reloadFresh = function () {
+    var done = function () { try { location.reload(); } catch (e) {} };
+    try {
+      if (typeof caches !== 'undefined' && caches.keys) { caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); }).then(done, done); return; }
+    } catch (e) {}
+    done();
+  };
+  if (typeof document !== 'undefined' && typeof window !== 'undefined') {
+    var startCheck = function () {
+      // 화면 아래 작은 글씨로 버전 표시 (지금 최신인지 확인할 때 쓰세요)
+      if (document.body && !document.getElementById('tm-ver')) {
+        var v = document.createElement('div');
+        v.id = 'tm-ver'; v.className = 'ver'; v.textContent = '버전 ' + TM.VERSION;
+        document.body.appendChild(v);
+      }
+      TM.checkVersion(true);
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startCheck); else startCheck();
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') TM.checkVersion(false); });
+    window.addEventListener('pageshow', function (e) { if (e.persisted) TM.checkVersion(false); });
+  }
+
   root.TM = TM;
   if (typeof module !== 'undefined' && module.exports) module.exports = TM;
 })(typeof window !== 'undefined' ? window : globalThis);
