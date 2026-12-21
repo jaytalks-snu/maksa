@@ -297,3 +297,10 @@ body.working button:disabled { opacity: .6; }
 a.todo{font-weight:700;color:var(--court-2);text-decoration:underline}
 details.fold{margin:0 0 14px}
 details.fold>summary{cursor:pointer;font-weight:700;padding:10px 4px}
+
+/* 진행 중 표시: 맨 위 막대 + 화면 아래 '처리 중' 알림 + 누른 버튼의 빙글빙글 */
+body.working::after { content: '처리 중이에요… 잠시만 기다려 주세요'; position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: rgba(20,30,25,.92); color: #fff; padding: 12px 20px; border-radius: 999px; font-size: 15px; font-weight: 700; z-index: 9998; box-shadow: 0 4px 16px rgba(0,0,0,.25); white-space: nowrap; pointer-events: none; }
+button.busy-btn { position: relative; }
+button.busy-btn::before { content: ''; display: inline-block; width: 14px; height: 14px; margin-right: 8px; vertical-align: -2px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: tm-spin .7s linear infinite; }
+@keyframes tm-spin { to { transform: rotate(360deg); } }
+body.working button:disabled { opacity: .75; }

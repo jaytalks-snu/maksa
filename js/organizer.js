@@ -92,6 +92,19 @@
       }
     return box;
   }
+  // 관리자 전용: 시작만 하고 아무것도 기록하지 않은 식사 (참석자·금액 없음)
+  function emptyMeals() {
+    return (S.data.meals || []).filter(function (m) { return m.status === 'open' && !m.hold && !(Number(m.total) > 0) && !(m.checkins || []).length; });
+  }
+  function emptyCard() {
+    if (!isAdmin()) return '';
+    var list = emptyMeals();
+    if (!list.length) return '';
+    return '<div class="card"><h2>비어 있는 기록 중 식사 <span class="count">' + list.length + '</span></h2>' +
+      '<p class="hint" style="margin:0 0 8px">시작만 하고 참석자와 금액을 하나도 입력하지 않은 식사예요. 시험 삼아 열어 본 것들이라면 한꺼번에 정리할 수 있어요. 입력한 내용이 있는 식사는 건드리지 않아요.</p>' +
+      '<div class="btn-row"><button class="btn danger" data-act="cancel-empty">비어 있는 ' + list.length + '건 한꺼번에 취소</button></div></div>';
+  }
+
   function lateCard() {
     if (!isAdmin()) return ''; // 총무·결제 담당은 '내가 맡은 마감 전 식사'에서 봐요
     var me0 = myMember();
@@ -539,6 +552,7 @@
 
     h += donationCard();
     h += lateCard();
+    h += emptyCard();
     h += contactRequestsCard();
     h += payerDueCard();
     if (canTopup()) { h += riskBanner(); h += foldedBalance(); }
@@ -812,7 +826,9 @@
       '<div class="preview" id="preview"></div>' +
       '<div id="block-box"></div>' +
       '<div class="btn-row"><button class="btn" id="close-btn" data-act="close" disabled>금액 확정 · 확인 요청</button></div>' +
-      '<p class="hint">체크한 사람끼리 똑같이 나눠요. 참석자에게 확인 요청이 가고, 이의가 없으면 대기시간이 지난 뒤 각자 모임통장 잔액에서 차감돼요.</p></div>';
+      '<p class="hint">체크한 사람끼리 똑같이 나눠요. 참석자에게 확인 요청이 가고, 이의가 없으면 대기시간이 지난 뒤 각자 모임통장 잔액에서 차감돼요.</p></div>' +
+      '<div class="card"><p class="hint" style="margin:0 0 8px">잘못 시작했거나 시험 삼아 열어 본 식사라면 취소하세요. 장부에 남지 않아요.</p>' +
+      '<div class="btn-row"><button class="btn danger" data-act="cancel">이 식사 기록 취소</button></div></div>';
     return h;
   }
 
@@ -963,8 +979,8 @@
     UI.busy = on;
     document.body.classList.toggle('working', on);
     var btn = UI.busyBtn && UI.busyBtn.tagName === 'BUTTON' ? UI.busyBtn : null;
-    if (on && btn && btn.isConnected) { btn.setAttribute('data-label', btn.textContent); btn.disabled = true; btn.textContent = label || '처리 중…'; }
-    if (!on) { UI.busyBtn = null; if (btn && btn.isConnected) { btn.disabled = false; if (btn.hasAttribute('data-label')) btn.textContent = btn.getAttribute('data-label'); } }
+    if (on && btn && btn.isConnected) { btn.setAttribute('data-label', btn.textContent); btn.disabled = true; btn.classList.add('busy-btn'); btn.textContent = label || '처리 중…'; }
+    if (!on) { UI.busyBtn = null; if (btn && btn.isConnected) { btn.disabled = false; btn.classList.remove('busy-btn'); if (btn.hasAttribute('data-label')) btn.textContent = btn.getAttribute('data-label'); } }
   }
 
   // promise: 서버 요청. opts.label: 누른 버튼에 보일 글자, opts.contacts: 연락처도 다시 읽을지
@@ -1022,7 +1038,7 @@
     e.preventDefault();
     var a = b.getAttribute('data-act');
     var m = active();
-    if (UI.busy) { return; }
+    if (UI.busy) { TM.toast('처리 중이에요. 잠시만 기다려 주세요.'); return; }
     UI.busyBtn = b;
 
     switch (a) {
@@ -1174,7 +1190,7 @@
         run(pinPost('reopenMeal', { mealId: m.id }), '다시 열었어요.');
         break;
       case 'cancel':
-        if (!confirm('이 식사를 취소할까요? 장부에서도 빠져요.')) return;
+        if (!confirm(m.status === 'open' ? '이 식사 기록을 취소할까요? 입력한 내용은 사라지고 장부에도 남지 않아요.' : '이 식사를 취소할까요? 장부에서도 빠져요.')) return;
         run(pinPost('cancelMeal', { mealId: m.id }), '취소했어요.').then(function () {
           S.mode = 'home'; S.activeId = ''; TM.store.del('active'); render(); popMealState();
         });
@@ -1194,12 +1210,19 @@
         var bulk = (document.getElementById('am-bulk').value || '').trim();
         if (!bulk) { TM.toast('이름을 붙여 넣어주세요.', true); return; }
         if (UI.busy) return;
-        UI.busy = true;
+        setBusy(true, '추가하는 중…');
         pinPost('addMembers', { names: bulk }).then(function (res) {
           UI.addBulk = '';
           TM.toast(res.added.length + '명을 추가했어요.' + (res.existed.length ? ' (이미 있는 ' + res.existed.length + '명은 건너뛰었어요)' : ''));
           return load({ force: true });
-        }).catch(function (err) { TM.toast(err.message, true); }).finally(function () { UI.busy = false; });
+        }).catch(function (err) { TM.toast(err.message, true); }).finally(function () { setBusy(false); });
+        break;
+      }
+      case 'cancel-empty': {
+        var en = emptyMeals().length;
+        if (!en) return;
+        if (!confirm('참석자와 금액이 없는 기록 중 식사 ' + en + '건을 모두 취소할까요? 장부에서도 빠져요.')) return;
+        run(pinPost('cancelEmptyMeals', {}), '').then(function () { TM.toast('정리했어요.'); });
         break;
       }
       case 'settle': {
@@ -1397,10 +1420,10 @@
         var tn2 = b.getAttribute('data-name');
         if (!confirm(tn2 + '님 이메일로 테스트 메일을 보낼까요?')) return;
         if (UI.busy) return;
-        UI.busy = true;
+        setBusy(true, '보내는 중…');
         pinPost('sendTestMail', { name: tn2 }).then(function (res) {
           TM.toast(res.to + ' 로 테스트 메일을 보냈어요.');
-        }).catch(function (err) { TM.toast(err.message, true); }).finally(function () { UI.busy = false; });
+        }).catch(function (err) { TM.toast(err.message, true); }).finally(function () { setBusy(false); });
         break;
       }
       case 'rm-member': {

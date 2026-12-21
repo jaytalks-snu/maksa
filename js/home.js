@@ -40,7 +40,7 @@
   function contactCard(d, me) {
     if (!d.contact) return ''; // 서버가 아직 새 버전이 아니면 이 기능은 숨겨요
     var st = d.contact[me] || '';
-    if (st === 'ok') return '<div class="card"><p class="hint" style="margin:0">✓ 연락처(이메일·휴대폰)가 등록되어 있어요. 바꾸려면 관리자에게 말해주세요.</p></div>';
+    if (st === 'ok') return ''; // 등록된 사람에게는 보이지 않아요
     if (st === 'pending' && !S.editing) {
       return '<div class="card"><h2>연락처 등록</h2><div class="banner ok" style="margin:0">신청했어요. 관리자가 확인해 승인하면 등록돼요.</div>' +
         '<p class="footer-links" style="margin:10px 0 0"><a href="#" data-act="recontact">다시 입력하기</a></p></div>';
@@ -241,13 +241,39 @@
   }
 
   // ───────── 충전하기: 모임통장으로 보낸 뒤 기록하면, 결제 담당이 입금을 확인해 충전을 기록해요 ─────────
+  // ───────── 총무 입구: 내 현황 바로 아래. 평소엔 작은 버튼, 내가 맡은 마감 전 식사가 있으면 눈에 띄는 카드 ─────────
+  function dayDiff(date) {
+    var t = Date.parse((date || '') + 'T00:00:00+09:00');
+    if (!isFinite(t)) return 0;
+    return Math.max(0, Math.floor((Date.now() - t) / 86400000));
+  }
+  function orgCard(d, me) {
+    var mine = me ? (d.meals || []).filter(function (m) { return m.organizer === me && (m.status === 'open' || m.status === 'closed' || m.status === 'disputed'); }) : [];
+    if (!mine.length) {
+      return '<a class="btn ghost" style="display:block;text-align:center;text-decoration:none;margin:0 0 14px" href="organizer.html">오늘 총무예요 → 식사 기록하기</a>';
+    }
+    var late = mine.some(function (m) { return dayDiff(m.date) >= 3; });
+    return '<div class="card"><div class="banner ' + (late ? 'bad' : 'warn') + '" style="margin:0"><b>내가 맡은 마감 전 식사 ' + mine.length + '건</b>' +
+      '<ul class="list" style="margin:8px 0 0">' + mine.map(function (m) {
+        var n = dayDiff(m.date);
+        var how = m.status === 'open' ? (m.hold ? '충전 대기 · 마감 전' : '기록 중') : m.status === 'closed' ? '참석자 확인 대기' : '이의 접수';
+        return '<li><div class="who">' + esc(TM.fmtDate(m.date)) + (m.place ? ' · ' + esc(m.place) : '') +
+          '<div class="hint" style="margin:0;font-weight:400">' + how + (n ? ' · ' + n + '일째' : '') + '</div></div></li>';
+      }).join('') + '</ul></div>' +
+      '<div class="btn-row"><a class="btn" style="text-decoration:none" href="organizer.html">이어서 하기</a></div></div>';
+  }
+
   function topupCard(d, me) {
     var st = d.settings || {};
     var amt = S.tpAmt === null ? String(st.topup || 100000) : S.tpAmt;
+    var b0 = (d.balances || {})[me] || { balance: 0, projected: 0, pending: 0 };
+    var low = TM.isLow(TM.proj(b0), st);
     return '<div class="card"><h2>충전하기</h2>' +
-      '<p class="hint" style="margin:0 0 8px">모임통장으로 송금한 뒤 여기에 기록하세요. 결제 담당이 입금을 확인하면 잔액에 반영돼요. 한 번에 ' + won(st.topup || 100000) + ' 정도를 권해요.</p>' +
+      (low
+        ? '<p class="hint" style="margin:0 0 8px">잔액이 얼마 안 남았어요. 모임통장으로 송금한 뒤 여기에 기록하세요. 결제 담당이 입금을 확인하면 잔액에 반영돼요. 한 번에 ' + won(st.topup || 100000) + ' 정도를 권해요.</p>'
+        : '<p class="hint" style="margin:0 0 8px">잔액은 충분해요. 미리 충전하고 싶을 때만 펼쳐 보세요.</p>') +
       pendingBox(d, me, '충전') +
-      '<details class="opt" id="tp-box"' + (S.tpOpen ? ' open' : '') + '><summary>충전하는 방법</summary>' +
+      '<details class="opt" id="tp-box"' + (S.tpOpen || low ? ' open' : '') + '><summary>충전하는 방법</summary>' +
       '<p class="hint" style="margin:6px 0 4px"><b>1. 모임통장으로 보내세요</b><br>' + (st.donateInfo ? esc(st.donateInfo).replace(/\n/g, '<br>') : '송금할 계좌는 단톡방 안내를 확인해 주세요.') + '</p>' +
       '<p class="hint" style="margin:6px 0 4px"><b>2. 보낸 금액을 기록하고 확인을 부탁하세요</b></p>' +
       '<label class="field" for="tp-amount">보낸 금액 (원)</label><input type="tel" id="tp-amount" inputmode="numeric" value="' + esc(amt) + '">' +
@@ -257,15 +283,16 @@
   // ───────── 후원: 모임통장으로 보낸 뒤 기록하면, 결제 담당이 입금을 확인한 뒤에 공개돼요 ─────────
   function donateCard(d, me) {
     var st = d.settings || {}, fund = d.fund || { donated: 0, balance: 0 };
-    var h = '<div class="card"><h2>후원하기 <span class="count">선택</span></h2>' +
+    var pend = pendingItems(d, me).some(function (x) { return x.kind === '후원'; });
+    var h = '<details class="opt fold" id="don-box"' + (S.donOpen || pend ? ' open' : '') + '><summary>후원하기 (선택)</summary><div class="card">' +
       '<p class="hint" style="margin:0 0 8px">모임에 보태고 싶을 때 쓰세요. 후원금은 모임통장에 쌓였다가, 입금이 확인된 뒤에 시작하는 식사부터 순서대로 먼저 쓰여요. 다 쓰면 다시 멤버들이 나눠 내요.' + (fund.donated > 0 ? ' 지금 남은 후원금 <b>' + won(fund.balance) + '</b>.' : '') + '</p>';
     h += pendingBox(d, me, '후원');
-    h += '<details class="opt" id="don-box"' + (S.donOpen ? ' open' : '') + '><summary>후원하는 방법</summary>' +
+    h += '<div>' +
       '<p class="hint" style="margin:6px 0 4px"><b>1. 모임통장으로 보내세요</b><br>' + (st.donateInfo ? esc(st.donateInfo).replace(/\n/g, '<br>') : '송금할 계좌는 단톡방 안내를 확인해 주세요.') + '</p>' +
       '<p class="hint" style="margin:6px 0 4px"><b>2. 보낸 뒤 여기에 기록하세요</b></p>' +
       '<label class="field" for="don-amount">후원 금액 (원)</label><input type="tel" id="don-amount" inputmode="numeric" placeholder="예) 50000" value="' + esc(S.donAmt) + '">' +
       '<label class="field" for="don-reason">이유 (선택)</label><input type="text" id="don-reason" maxlength="100" placeholder="예) 우승 기념, 늘 고마워서" value="' + esc(S.donReason) + '">' +
-      '<div class="btn-row"><button class="btn" data-act="donate">송금했어요 · 후원 기록</button></div></details></div>';
+      '<div class="btn-row"><button class="btn" data-act="donate">송금했어요 · 후원 기록</button></div></div></div></details>';
     return h;
   }
 
@@ -333,13 +360,13 @@
     }
     var me = TM.store.get('name');
     if (!me || (d.members || []).indexOf(me) < 0) {
-      if (!(d.members || []).length) { setRest(true); el.innerHTML = ''; return; } // 명단이 아직 비어 있으면(처음 설치) 총무 페이지로 갈 수 있게 열어 둬요
+      if (!(d.members || []).length) { setRest(true); el.innerHTML = orgCard(d, null); return; } // 명단이 아직 비어 있으면(처음 설치) 총무 페이지로 갈 수 있게 열어 둬요
       setRest(false);
       el.innerHTML = gateCard(d);
       return;
     }
     setRest(true);
-    el.innerHTML = meCard(d, me) + topupCard(d, me) + histCard(d, me) + contactCard(d, me) + donateCard(d, me);
+    el.innerHTML = meCard(d, me) + orgCard(d, me) + topupCard(d, me) + histCard(d, me) + contactCard(d, me) + donateCard(d, me);
   }
 
   function load() {
@@ -375,7 +402,7 @@
       if (!(ta >= 1000)) { TM.toast('보낸 금액을 1,000원 이상으로 입력해 주세요.', true); return; }
       if (!confirm(tme + '님이 모임통장으로 ' + won(ta) + '을 보내셨나요?\n보내신 뒤에 눌러 주세요.')) return;
       if (!S.tpReq) S.tpReq = 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-      S.sending = true; b.disabled = true; b.textContent = '기록하는 중…';
+      S.sending = true; b.disabled = true; b.classList.add('busy-btn'); b.textContent = '기록하는 중…';
       TM.post('requestTopup', { name: tme, amount: ta, reqId: S.tpReq }).then(function (r) {
         if (S.data) S.data.topupReqs = r.topupReqs;
         S.tpAmt = null; S.tpReq = null; S.tpOpen = false;
@@ -402,7 +429,7 @@
       if (!(da >= 1000)) { TM.toast('후원 금액을 1,000원 이상으로 입력해 주세요.', true); return; }
       if (!confirm(dme + '님이 ' + won(da) + '을 후원하신 것으로 기록할까요?\n모임통장으로 보내신 뒤에 눌러 주세요.')) return;
       if (!S.donReq) S.donReq = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-      S.sending = true; b.disabled = true; b.textContent = '기록하는 중…';
+      S.sending = true; b.disabled = true; b.classList.add('busy-btn'); b.textContent = '기록하는 중…';
       TM.post('donate', { name: dme, amount: da, reason: S.donReason, reqId: S.donReq }).then(function (r) {
         if (S.data) { S.data.donations = r.donations; S.data.fund = r.fund; }
         S.donAmt = ''; S.donReason = ''; S.donReq = null; S.donOpen = false;
@@ -416,7 +443,7 @@
       if (!S.email.trim() || !S.phone.trim()) { TM.toast('이메일과 휴대폰 번호를 입력해 주세요. 지금 어렵다면 아래 "나중에 할게요"를 눌러 주세요.', true); return; }
       if (!confirm(gn + '님이 맞나요?')) return;
       S.sending = true;
-      b.disabled = true; b.textContent = '가입하는 중…';
+      b.disabled = true; b.classList.add('busy-btn'); b.textContent = '가입하는 중…';
       TM.post('requestContact', { name: gn, email: S.email, phone: S.phone }).then(function (r) {
         var done = r && r.contact === 'ok';
         TM.store.set('name', gn);
