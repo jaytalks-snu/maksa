@@ -339,6 +339,7 @@
       '<p class="hint" style="margin:8px 0">한 줄에 한 명씩 붙여 넣으세요. 1. 2. 같은 번호나 빈 줄, 이미 있는 이름은 알아서 처리돼요.</p>' +
       '<textarea id="am-bulk" placeholder="홍길동&#10;김철수&#10;이영희">' + esc(UI.addBulk) + '</textarea>' +
       '<div class="btn-row"><button class="btn" data-act="add-members">한 번에 추가</button></div></details>' +
+      contactManage() +
       '<p class="hint">이메일을 넣어 두면 잔액이 기준 이하가 될 때 그 사람에게 충전 안내 메일이 가요. 이미 있는 이름에 이메일을 넣으려면 같은 이름으로 다시 추가하세요. ✉ 표시를 누르면 테스트 메일을 보내요. 명단에서 빼도 지난 기록은 그대로 남아요.</p>' : '<p class="hint" style="margin:8px 0 0">명단 추가·수정과 연락처 관리는 관리자가 해요. 명단에 없는 사람이 있으면 관리자에게 알려 주세요.</p>') + '</div>';
 
     h += '<p class="footer-links"><a href="' + esc(TM.pageUrl('ledger.html')) + '">장부 보기</a></p>';
@@ -432,6 +433,19 @@
       (others.length ? '<optgroup label="그 외 회원">' + others.map(opt).join('') + '</optgroup>' : '') +
       (bal ? '' : '<option value="__other"' + (other ? ' selected' : '') + '>명단에 없는 사람 (직접 입력)</option>') + '</select>' +
       '<input type="text" id="treater" maxlength="20" placeholder="이름을 직접 적어주세요" style="margin-top:8px;' + (other ? '' : 'display:none') + '" value="' + esc(other ? UI.treater : '') + '">';
+  }
+
+  // 관리자: 등록된 연락처를 보고, 잘못 묶인 사람은 지워서 다시 등록하게 해요.
+  function contactManage() {
+    if (!isAdmin() || !S.contacts) return '';
+    var ok = S.contacts.filter(function (c) { return c.state === 'ok'; });
+    if (!ok.length) return '';
+    return '<details class="meal" style="margin-top:12px"><summary><div class="t">등록된 연락처 관리</div><div class="s">' + ok.length + '명 · 잘못 등록되었으면 지우기</div></summary>' +
+      '<p class="hint" style="margin:8px 0">지우면 그 사람이 다시 등록할 수 있어요. 이메일·번호를 직접 고치려면 위에서 같은 이름으로 다시 추가하세요.</p><ul class="list">' +
+      ok.map(function (c) {
+        return '<li><div class="who">' + esc(c.name) + '<div class="hint" style="margin:0;font-weight:400">' + esc(c.phone) + ' · ' + esc(c.email) + '</div></div>' +
+          '<div class="right"><button class="btn ghost sm" data-act="clear-contact" data-name="' + esc(c.name) + '">지우기</button></div></li>';
+      }).join('') + '</ul></details>';
   }
 
   function cardsCard() {
@@ -1005,6 +1019,12 @@
       case 'approve-contact':
         run(pinPost('approveContact', { name: b.getAttribute('data-name') }), b.getAttribute('data-name') + '님 연락처를 승인했어요.');
         break;
+      case 'clear-contact': {
+        var cn = b.getAttribute('data-name');
+        if (!confirm(cn + '님의 이메일·번호를 지울까요? 그 사람이 다시 등록할 수 있게 돼요.')) return;
+        run(pinPost('clearContact', { name: cn }), cn + '님의 연락처를 지웠어요.', { contacts: true });
+        break;
+      }
       case 'reject-contact':
         if (!confirm(b.getAttribute('data-name') + '님의 신청을 거절할까요? 다시 신청할 수 있어요.')) return;
         run(pinPost('rejectContact', { name: b.getAttribute('data-name') }), '신청을 거절했어요.');

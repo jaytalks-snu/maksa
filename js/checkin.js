@@ -62,6 +62,7 @@
   }
 
   function notMeLink() {
+    if (S.me && TM.store.get('locked') === S.me) return '<p class="hint" style="text-align:center">이름이 잘못 선택됐다면 관리자에게 말해주세요.</p>';
     return '<p class="footer-links"><a href="#" data-act="notme">내 이름이 아닌가요?</a></p>';
   }
 
@@ -265,6 +266,7 @@
       if (!who || !who.value) { TM.toast('내 이름을 골라주세요.', true); return; }
       S.me = who.value; TM.store.set('name', S.me); render();
     } else if (a === 'notme') {
+      if (TM.store.get('locked') === S.me) return; // 연락처 등록이 끝난 이름은 이 폰에서 바꿀 수 없어요
       S.me = ''; TM.store.del('name'); UI.pick = ''; render();
     }
   });

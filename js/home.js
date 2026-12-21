@@ -17,6 +17,8 @@
   }
 
   // 이메일·휴대폰 번호 등록 신청. 승인 전에는 저장되지 않고, 이미 등록된 사람은 바꿀 수 없어요.
+  function isLocked(d, me) { return !!(me && d && d.contact && d.contact[me] === 'ok'); }
+
   function contactCard(d, me) {
     if (!d.contact) return ''; // 서버가 아직 새 버전이 아니면 이 기능은 숨겨요
     var st = d.contact[me] || '';
@@ -188,7 +190,14 @@
     if (due.length) {
       h += '<div class="banner ok" style="margin:10px 0 0">내가 본인 카드로 먼저 낸 식사 ' + due.length + '건, 모임통장에서 <b>' + won(due.reduce(function (t, m) { return t + m.payerAmt; }, 0)) + '</b>을 돌려받을 예정이에요.</div>';
     }
-    h += '<p class="footer-links" style="margin:10px 0 0"><a href="#" data-act="notme">내 이름이 아닌가요?</a></p></div>';
+    // 연락처 등록이 끝난 이름은 이 폰에서 다른 이름으로 바꿀 수 없어요. (이름을 잘못 골랐다면 관리자에게)
+    if (isLocked(d, me)) {
+      TM.store.set('locked', me);
+      h += '<p class="hint" style="margin:10px 0 0">이름이 잘못 선택됐다면 관리자에게 말해주세요.</p></div>';
+    } else {
+      if (TM.store.get('locked') === me) TM.store.del('locked');
+      h += '<p class="footer-links" style="margin:10px 0 0"><a href="#" data-act="notme">내 이름이 아닌가요?</a></p></div>';
+    }
     return h;
   }
 
@@ -238,7 +247,9 @@
     } else if (act === 'hist-period') { S.histPeriod = b.getAttribute('data-p'); render();
     } else if (act === 'hist-receipt') { e.stopPropagation(); TM.showReceipt(b.getAttribute('data-id'));
     } else if (act === 'notme') {
-      TM.store.del('name'); S.hist = false; S.histAll = false; S.histOpen = {};
+      var cur = TM.store.get('name');
+      if (S.data && isLocked(S.data, cur)) return; // 등록된 이름은 이 폰에서 바꿀 수 없어요
+      TM.store.del('name'); TM.store.del('locked'); S.hist = false; S.histAll = false; S.histOpen = {};
       S.email = ''; S.phone = ''; S.editing = false;
       render();
     } else if (act === 'recontact') {
