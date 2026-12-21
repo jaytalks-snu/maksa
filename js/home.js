@@ -38,7 +38,7 @@
         '<label class="field" for="mine-email">이메일</label><input type="text" id="mine-email" inputmode="email" autocomplete="email" placeholder="name@example.com" value="' + esc(S.email) + '">' +
         '<label class="field" for="mine-phone">휴대폰 번호</label><input type="tel" id="mine-phone" inputmode="tel" autocomplete="tel" placeholder="010-1234-5678" value="' + esc(S.phone) + '">' +
         '<div class="btn-row"><button class="btn ball" data-act="gate-join">가입하고 시작하기</button></div>' +
-        '<p class="footer-links" style="margin:10px 0 0"><a href="#" data-act="gate-skip">나중에 할게요 (이름만 고르고 들어가기)</a></p>';
+        '<p class="hint" style="margin:8px 0 0">관리자가 급할 때 문자나 전화로 연락할 수 있도록 이메일과 휴대폰 번호는 꼭 필요해요.</p>';
     } else {
       h += '<div class="banner ' + (cs === 'ok' ? 'ok' : 'warn') + '" style="margin:12px 0 0">' +
         (cs === 'pending' ? '가입 신청이 승인을 기다리고 있어요. ' : cs === 'ok' ? '이미 가입된 이름이에요. ' : '') +
@@ -210,7 +210,7 @@
       h += '<div class="stat-line"><span class="meta">확정 대기 ' + won(b.pending) + ' → 확정되면 예상 잔액 ' + won(proj) + '</span></div>';
     }
     if (TM.isNew(b)) {
-      h += '<p class="hint" style="margin:10px 0 0">아직 충전과 식사 기록이 없어요. 식사에 함께하실 때 아래에서 충전해 주세요.</p>';
+      h += '<p class="hint" style="margin:10px 0 0">아직 충전과 식사 기록이 없어요. 식사에 함께하실 때 아래에서 충전해 주세요.<br>식사가 끝나면 이 화면 맨 위에 \'확인할 식사\'가 떠요. 내 몫이 맞으면 따로 할 일이 없고, 이상하면 이의를 남기면 돼요.</p>';
     }
     if (low) {
       h += '<div class="banner bad" style="margin:10px 0 0">' + (proj < 0 ? '⚠ 잔액이 마이너스예요. ' : '잔액이 얼마 안 남았어요' + (left !== null ? ' (식사 약 ' + left + '번 분)' : '') + '. ') +
@@ -451,7 +451,7 @@
     if (!b) return;
     e.preventDefault();
     var act = b.getAttribute('data-act');
-    if (act === 'gate-enter' || act === 'gate-skip') {
+    if (act === 'gate-enter') {
       var v = S.gateName;
       if (!v) { TM.toast('이름을 골라주세요.', true); return; }
       if (!confirm(v + '님이 맞나요?')) return; // 다른 사람 이름을 잘못 누르는 실수를 막아요
@@ -559,7 +559,7 @@
     } else if (act === 'gate-join') {
       var gn = S.gateName;
       if (!gn || S.sending) return;
-      if (!S.email.trim() || !S.phone.trim()) { TM.toast('이메일과 휴대폰 번호를 입력해 주세요. 지금 어렵다면 아래 "나중에 할게요"를 눌러 주세요.', true); return; }
+      if (!S.email.trim() || !S.phone.trim()) { TM.toast('이메일과 휴대폰 번호를 입력해 주세요.', true); return; }
       if (!confirm(gn + '님이 맞나요?')) return;
       S.sending = true;
       b.disabled = true; b.classList.add('busy-btn'); b.textContent = '가입하는 중…';
