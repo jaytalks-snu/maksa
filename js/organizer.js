@@ -43,14 +43,59 @@
     return null;
   }
   function isFinal(m) { return !m || m.status === 'confirmed' || m.status === 'cancelled'; }
+  // 이 폰에 가입된 내 이름 (명단에 있을 때만)
+  function myMember() {
+    var n = TM.store.get('name');
+    return n && S.data && S.data.members.indexOf(n) >= 0 ? n : '';
+  }
+
+  // 식사 날짜로부터 지난 일수 (오늘이면 0)
+  function daysSince(ymd) {
+    var a = String(ymd || '').split('-'), t = String(TM.todayYmd()).split('-');
+    if (a.length !== 3 || t.length !== 3) return 0;
+    var d = Math.round((Date.UTC(+t[0], +t[1] - 1, +t[2]) - Date.UTC(+a[0], +a[1] - 1, +a[2])) / 86400000);
+    return d > 0 ? d : 0;
+  }
+  // 마감이 늦어진 식사: 충전 대기로 저장돼 있거나 날짜가 지났는데 아직 기록 중인 식사
+  function lateMeals() {
+    return S.data.meals.filter(function (m) { return m.status === 'open' && (m.hold || daysSince(m.date) >= 1); });
+  }
+  function lateMessage(m) {
+    var d = daysSince(m.date), org = m.organizer || '총무';
+    return '[' + (S.data.group || '막사정산') + '] ' + org + '님, ' + TM.fmtDate(m.date) + (m.place ? ' ' + m.place : '') + ' 식사 정산이 아직 마감되지 않았어요' + (d ? ' (' + d + '일째)' : '') + '.' +
+      (m.hold ? ' 충전 대기 중이에요. 부족한 분께 충전을 받은 뒤 마감해 주세요.' : ' 앱에서 마감해 주세요.') + ' 총무가 마감해야 모두의 잔액이 맞아요.';
+  }
+  function lateCard() {
+    var list = lateMeals();
+    if (!list.length) return '';
+    var urgent = list.some(function (m) { return daysSince(m.date) >= 3; });
+    return '<div class="card"><h2>마감이 늦어진 식사 <span class="count">' + list.length + '</span></h2>' +
+      '<div class="banner ' + (urgent ? 'bad' : 'warn') + '" style="margin:0 0 8px">총무가 마감해야 각자 잔액에 반영돼요.' + (isAdmin() ? ' 아래에서 총무에게 재촉할 수 있어요.' : ' 충전이 필요한 분께는 식사 화면에서 바로 요청할 수 있어요.') + '</div><ul class="list">' +
+      list.map(function (m) {
+        var d = daysSince(m.date), ph = isAdmin() && m.organizer ? smsPhone(m.organizer) : '';
+        var acts = isAdmin() ? '<div><button class="btn ghost sm" style="margin-top:6px" data-act="late-nudge" data-id="' + esc(m.id) + '">총무에게 재촉</button>' +
+          (ph ? '<button class="btn ghost sm" style="margin:6px 0 0 6px" data-act="late-sms" data-id="' + esc(m.id) + '">문자</button><button class="btn ghost sm" style="margin:6px 0 0 6px" data-act="call" data-name="' + esc(m.organizer) + '">전화</button>' : '') + '</div>' : '';
+        return '<li style="display:block"><div class="stat-line" style="align-items:center;cursor:pointer" data-act="open-meal" data-id="' + esc(m.id) + '"><div class="who">' + esc(TM.fmtDate(m.date)) +
+          '<div class="hint" style="margin:0">총무 ' + esc(m.organizer || '미정') + (d ? ' · ' + d + '일째' : '') + (m.hold ? ' · 충전 대기 ' + won(m.total) : '') + '</div></div>' +
+          (m.hold ? '<span class="badge bad">충전 대기</span>' : '<span class="badge">' + (d >= 3 ? '재촉 필요' : '기록 중') + '</span>') + '</div>' + acts + '</li>';
+      }).join('') + '</ul></div>';
+  }
+
   function unfinished() {
     return S.data.meals.filter(function (m) { return m.status === 'open' || m.status === 'closed' || m.status === 'disputed'; });
   }
 
   // ───────── 불러오기 ─────────
   function isAdmin() { return S.role === 'admin'; }
+  function isPayer() { return S.role === 'payer'; }
+  function canTopup() { return isAdmin() || isPayer(); } // 충전 기록은 관리자와 결제 담당(입금을 확인하는 분)이 해요
 
   function loadContacts() {
+    // 총무PIN: 독촉용 휴대폰 번호만 (이메일·신청 내용은 안 받아요). 한 번 받으면 로그아웃 전까지 다시 받지 않아요.
+    if (S.pin && !isAdmin()) { // 총무·결제 담당
+      if (S.phones) return Promise.resolve();
+      return TM.post('phones', { pin: S.pin }).then(function (r) { S.phones = {}; (r.phones || []).forEach(function (x) { S.phones[x.name] = x.phone; }); }).catch(function () { S.phones = null; });
+    }
     if (!S.pin || !isAdmin()) return Promise.resolve();
     return TM.post('contacts', { pin: S.pin }).then(function (r) { S.contacts = r.contacts || []; }).catch(function () { /* 서버를 아직 새 버전으로 배포하지 않았으면 연락처 기능만 빠져요 */ });
   }
@@ -164,7 +209,7 @@
   }
 
   function mealRow(m) {
-    var sub = [m.organizer ? '총무 ' + m.organizer : '', m.place, m.status === 'open' ? '기록 중' : (m.treatAll ? m.treater + '님이 쏨 · ' + m.count + '명' : m.total ? won(m.total) + (m.treat > 0 ? ' (' + m.treater + ' ' + won(m.treat) + ' 쏨)' : '') + ' · ' + m.count + '명' : '')]
+    var sub = [m.organizer ? '총무 ' + m.organizer : '', m.place, m.status === 'open' ? (m.hold ? '충전 대기 ' + won(m.total) : '기록 중') : (m.treatAll ? m.treater + '님이 쏨 · ' + m.count + '명' : m.total ? won(m.total) + (m.treat > 0 ? ' (' + m.treater + ' ' + won(m.treat) + ' 쏨)' : '') + ' · ' + m.count + '명' : '')]
       .filter(Boolean).join(' · ');
     return '<li data-act="open-meal" data-id="' + esc(m.id) + '" style="cursor:pointer"><div class="who">' + esc(TM.fmtDate(m.date)) +
       '<div class="hint" style="margin:0">' + esc(sub) + '</div></div><div class="right">' + TM.statusBadge(m.status) + '</div></li>';
@@ -198,12 +243,12 @@
     balanceRows().forEach(function (r) { if (names.indexOf(r.name) < 0) names.push(r.name); });
     var amount = f.amount !== null ? f.amount : (f.kind === 'in' ? String(st.topup || 100000) : '');
     return '<h2 style="margin-top:20px">충전 기록</h2>' +
-      '<p class="hint" style="margin:0 0 4px">모임통장에 입금된 것을 확인한 뒤 기록하세요.</p>' +
+      '<p class="hint" style="margin:0 0 4px">토스에서 모임통장에 입금된 것을 확인한 뒤 기록하세요.' + (isAdmin() ? '' : ' 누가 기록했는지 이름이 함께 남아요.') + '</p>' +
       '<label class="field" for="tp-name">누가</label><select id="tp-name"><option value="">이름 선택</option>' +
       names.map(function (n) { return '<option value="' + esc(n) + '"' + (n === f.name ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select>' +
       '<div class="row"><div><label class="field" for="tp-kind">구분</label><select id="tp-kind">' +
       '<option value="in"' + (f.kind === 'in' ? ' selected' : '') + '>충전</option>' +
-      '<option value="out"' + (f.kind === 'out' ? ' selected' : '') + '>환급(돌려줌)</option></select></div>' +
+      (isAdmin() ? '<option value="out"' + (f.kind === 'out' ? ' selected' : '') + '>환급(돌려줌)</option>' : '') + '</select></div>' +
       '<div><label class="field" for="tp-amount">금액 (원)</label><input type="tel" id="tp-amount" inputmode="numeric" value="' + esc(amount) + '"></div></div>' +
       '<label class="field" for="tp-date">날짜</label><input type="date" id="tp-date" value="' + esc(f.date) + '">' +
       '<label class="field" for="tp-memo">메모 (선택)</label><input type="text" id="tp-memo" maxlength="50" value="' + esc(f.memo) + '">' +
@@ -220,6 +265,14 @@
     }).join('') + '</ul>';
   }
 
+  // 연락처가 등록된 사람의 휴대폰 번호(숫자만). 연락처는 관리자만 볼 수 있어서, 총무PIN으로 들어오면 없어요.
+  function smsPhone(name) {
+    var c = (S.contacts || []).filter(function (x) { return x.name === name && x.state === 'ok'; })[0];
+    var raw = c && c.phone ? c.phone : (S.phones && S.phones[name]) || '';
+    var n = raw ? String(raw).replace(/[^0-9+]/g, '') : '';
+    return n.length >= 9 ? n : '';
+  }
+
   function balanceCard() {
     var d = S.data, rows = balanceRows(), st = d.settings || {};
     if (!rows.length) return '';
@@ -231,8 +284,9 @@
         var left = TM.mealsLeft(TM.proj(r.b), st);
         var badge = isLow ? '<span class="badge bad">' + (TM.proj(r.b) < 0 ? '마이너스' + (r.b.negDays ? ' ' + r.b.negDays + '일째' : '') : '충전 필요') + (left !== null ? ' · ' + left + '회분' : '') + '</span>' : '';
         var acts = badge +
-          (isLow ? '<button class="btn ghost sm" data-act="nudge" data-name="' + esc(r.name) + '">독촉 보내기</button>' : '') +
-          (isAdmin() ? '<button class="btn ghost sm" data-act="fill-topup" data-name="' + esc(r.name) + '">충전</button>' : '') +
+          (isLow && smsPhone(r.name) ? '<button class="btn ghost sm" data-act="nudge-sms" data-name="' + esc(r.name) + '">문자로 보내기</button><button class="btn ghost sm" data-act="call" data-name="' + esc(r.name) + '">전화</button>' : '') +
+          (isLow ? '<button class="btn ghost sm" data-act="nudge" data-name="' + esc(r.name) + '">' + (smsPhone(r.name) ? '카톡 등으로' : '독촉 보내기') + '</button>' : '') +
+          (canTopup() ? '<button class="btn ghost sm" data-act="fill-topup" data-name="' + esc(r.name) + '">충전</button>' : '') +
           (r.b.pending ? '<span class="hint" style="margin-left:auto">대기 ' + won(r.b.pending) + '</span>' : '');
         // 두 줄: 윗줄은 이름과 잔액, 아랫줄은 상태와 버튼 (좁은 화면에서도 이름이 잘리지 않게)
         return '<li style="display:block"><div class="stat-line" style="align-items:center"><div class="who">' + esc(r.name) + (r.active ? '' : '<span class="tag">명단 제외</span>') + '</div>' +
@@ -241,8 +295,8 @@
       }).join('') + '</ul>' +
       '<p class="hint">확정된 식사만 차감해요. 경고는 확정 대기분까지 뺀 예상 잔액 기준이에요(한 번 식사 금액 ' + (st.typical ? won(st.typical) : '아직 없음') + ' × 2 이하). 장부 합계가 실제 모임통장 잔액과 맞는지 가끔 비교해 보세요.</p>';
     if (low.length) h += '<div class="btn-row"><button class="btn ghost" data-act="copy-low">충전 안내 문구 복사 (' + low.length + '명)</button></div>';
-    if (!isAdmin()) return h + '<p class="hint">충전·환급 기록은 관리자만 할 수 있어요. 충전이 필요한 사람이 있으면 관리자에게 알려 주세요.</p></div>';
-    return h + topupForm() + topupHistory() + '</div>';
+    if (!canTopup()) return h + '<p class="hint">충전 기록은 관리자나 결제 담당이 해요. 충전이 필요한 사람이 있으면 알려 주세요.</p></div>';
+    return h + topupForm() + (isAdmin() ? topupHistory() : '') + '</div>';
   }
 
   // 가장 위에 보이는 경고: 충전이 필요한 사람, 이메일이 없어 자동 안내가 안 가는 사람
@@ -279,6 +333,70 @@
       (list.length > 1 ? '<div class="btn-row"><button class="btn ghost" data-act="approve-all">모두 승인 (' + list.length + '명)</button></div>' : '') + '</div>';
   }
 
+  // 마감이 막혔을 때 그 자리에서 보내는 문구 (식사 자리에서 바로 넣어 달라고 부탁해요)
+  // 이번 식사만 채우는 최소 금액(만 원 단위 올림)과, 앞으로도 먹을 수 있게 하는 권장 금액
+  // 이 식사가 '충전 대기'로 이미 예상 잔액에서 빠져 있으면, 다시 점검할 때는 그만큼 되돌려 놓고 계산해요
+  function balForMeal(m) {
+    var bal = JSON.parse(JSON.stringify(S.data.balances || {}));
+    if (m && m.hold) m.checkins.forEach(function (c) {
+      var b = bal[c.name]; if (!b || !c.amount) return;
+      b.projected = (b.projected !== undefined ? b.projected : b.balance) + c.amount;
+      b.pending = Math.max(0, (b.pending || 0) - c.amount);
+    });
+    return bal;
+  }
+  function blockAmounts(x) {
+    var st = S.data.settings || {}, need = Math.max(-x.after, 0);
+    var min = Math.ceil(need / 10000) * 10000;
+    var rec = Math.max(Number(st.topup) || 100000, min);
+    var left = TM.mealsLeft ? TM.mealsLeft(x.after + rec, st) : null;
+    return { need: need, min: min, rec: rec, left: left };
+  }
+  function blockMessage(x) {
+    var st = S.data.settings || {}, a = blockAmounts(x);
+    return '[' + (S.data.group || '막사정산') + '] ' + x.name + '님, 지금 식사 정산을 마감하려는데 모임통장 잔액이 부족해서 마감이 안 돼요. ' +
+      '이번 식사만 채우려면 최소 ' + won(a.min) + ', ' + won(a.rec) + '을 보내 주시면 앞으로도 편해요' + (a.left !== null ? ' (이번 식사 빼고 약 ' + a.left + '회분)' : '') + '. 지금 모임통장으로 보내 주시고 알려 주세요.' + (st.note ? '\n' + st.note : '');
+  }
+  // 총무가 관리자에게 보내는 입금 확인 부탁
+  function askAdminMessage(items) {
+    return '[' + (S.data.group || '막사정산') + '] 결제 담당·관리자님, 식사 자리에서 아래 분께 모임통장에 입금을 부탁했어요. 토스에서 입금을 확인하시고 충전 기록 부탁드려요. 기록되면 바로 마감할게요.\n' +
+      items.map(function (x) { return '- ' + x.name + ' (최소 ' + won(blockAmounts(x).min) + ' 이상)'; }).join('\n');
+  }
+
+  // 마감이 막힌 사람들을 같은 화면 안에 보여 주고, 그 자리에서 바로 독촉할 수 있게 해요
+  function showBlock(items, reasonText) {
+    UI.block = items;
+    var box = document.getElementById('block-box');
+    if (!box) return;
+    box.innerHTML = '<div class="banner bad" style="margin-top:12px"><b>아직 마감할 수 없어요. 잔액이 부족한 분이 있어요.</b><br>' +
+      '총무님, 지금 같이 계신 분께 <b>바로 넣어 달라고 말씀해 주세요.</b> 보낸 뒤 ' + (canTopup() ? '홈의 충전 기록에서 충전을 기록한 뒤 이 식사로 돌아오면' : '결제 담당이나 관리자에게 입금 확인과 충전 기록을 부탁하면') + ' 마감할 수 있어요.</div>' +
+      '<ul class="list">' + items.map(function (x, i) {
+        var ph = smsPhone(x.name);
+        return '<li style="display:block"><div class="stat-line" style="align-items:center"><div class="who">' + esc(x.name) +
+          '<div class="hint" style="margin:0;font-weight:400">예상 잔액 ' + won(x.proj) + ' · 이번 ' + won(x.amount) + ' → 최소 ' + won(blockAmounts(x).min) + ' 필요 · 권장 ' + won(blockAmounts(x).rec) + '</div></div>' +
+          '<div class="right">' + (ph ? '<button class="btn ghost sm" data-act="block-sms" data-i="' + i + '">문자</button><button class="btn ghost sm" data-act="call" data-name="' + esc(x.name) + '">전화</button>' : '') +
+          '<button class="btn sm" data-act="block-nudge" data-i="' + i + '">지금 넣어달라고 보내기</button></div></div></li>';
+      }).join('') + '</ul>' +
+      (items.length > 1 ? '<div class="btn-row"><button class="btn ghost" data-act="block-nudge-all">모두에게 한 번에 보내기</button></div>' : '') +
+      '<div class="btn-row"><button class="btn" data-act="block-hold">금액만 저장하고 나중에 마감</button></div>' +
+      '<p class="hint" style="margin:6px 0 0">저장하면 이 식사 몫이 예상 잔액에 미리 반영돼요. 이어서 커피 같은 다음 식사를 기록해도 이 몫까지 합쳐서 점검돼요.</p>' +
+      (canTopup() ? '' : '<div class="btn-row"><button class="btn ghost" data-act="block-ask-admin">결제 담당·관리자에게 입금 확인 부탁하기</button></div>') +
+      '<p class="hint" style="margin:6px 0 0">급하지 않으면 커피 등 다음 일정을 먼저 하셔도 돼요. 이 식사는 "기록 중"으로 남아 있고, 충전이 기록된 뒤 홈에서 다시 열어 마감하면 돼요.</p>' +
+      '<p class="hint" style="margin:6px 0 0">충전이 기록되면 같은 화면에서 다시 "금액 확정 · 확인 요청"을 누르세요.</p>';
+    if (box.scrollIntoView) box.scrollIntoView({ block: 'center' });
+  }
+
+  function shareOrCopy(txt, label) {
+    if (navigator.share) {
+      navigator.share({ text: txt }).catch(function (err) {
+        if (err && err.name === 'AbortError') return;
+        TM.copy(txt).then(function () { TM.toast(label + ' 문구를 복사했어요.'); }, function () { TM.toast('복사하지 못했어요.', true); });
+      });
+    } else {
+      TM.copy(txt).then(function () { TM.toast(label + ' 문구를 복사했어요. 카톡에 붙여넣으세요.'); }, function () { TM.toast('복사하지 못했어요.', true); });
+    }
+  }
+
   // 충전이 필요한 한 사람에게 보낼 개인 문구
   function nudgeMessage(name) {
     var st = S.data.settings || {}, b = (S.data.balances || {})[name], p = TM.proj(b);
@@ -289,15 +407,20 @@
   // ───────── 홈 ─────────
   function viewHome() {
     var d = S.data, nm = UI.newMeal, h = '';
-    h += '<p class="hint" style="margin:0 0 8px">' + (isAdmin() ? '관리자로 들어왔어요 · 충전·환급, 명단, 연락처 승인도 할 수 있어요.' : '총무로 들어왔어요 · 충전·환급과 명단 관리는 관리자가 해요.') + '</p>';
+    // 식사를 시작하는 사람이 곧 총무예요. 이 폰에 가입된 내 이름이 있으면 그 이름으로 고정하고, 없으면 먼저 이름을 골라야 해요.
+    var me = myMember();
+    h += '<p class="hint" style="margin:0 0 8px">' + (isAdmin() ? '관리자로 들어왔어요 · 충전·환급, 명단, 연락처 승인도 할 수 있어요.' : isPayer() ? '결제 담당으로 들어왔어요 · 입금을 확인해 충전을 기록할 수 있어요. 환급과 명단 관리는 관리자가 해요.' : '총무로 들어왔어요 · 충전·환급과 명단 관리는 관리자나 결제 담당이 해요.') + '</p>';
     h += '<div class="card"><h2>식사 기록하기</h2>' +
       '<label class="field" for="nm-date">날짜</label><input type="date" id="nm-date" value="' + esc(nm.date) + '">' +
-      '<label class="field" for="nm-org">오늘 총무 (선택 · 그날 가장 많이 진 사람)</label><select id="nm-org"><option value="">선택 안 함</option>' +
-      d.members.map(function (n) { return '<option value="' + esc(n) + '"' + (n === nm.organizer ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select>' +
+      (me
+        ? '<p class="hint" style="margin:10px 0 0">오늘 총무: <b>' + esc(me) + '</b> (나) · 식사를 시작하면 총무로 기록돼요. 총무는 함께 드신 분 중에서 정하고, 마감까지 책임져요.</p>'
+        : '<label class="field" for="nm-org">내 이름 (식사를 시작하는 사람이 오늘 총무예요)</label><select id="nm-org"><option value="">이름 선택</option>' +
+          d.members.map(function (n) { return '<option value="' + esc(n) + '"' + (n === nm.organizer ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select>') +
       '<label class="field" for="nm-place">장소 (선택)</label><input type="text" id="nm-place" maxlength="40" placeholder="예) 야탑 칼국수" value="' + esc(nm.place) + '">' +
       '<label class="field" for="nm-memo">메모 (선택)</label><input type="text" id="nm-memo" maxlength="100" placeholder="예) 시월 정기모임" value="' + esc(nm.memo) + '">' +
       '<div class="btn-row"><button class="btn ball" data-act="create">식사 기록 시작</button></div></div>';
 
+    h += lateCard();
     var un = unfinished();
     if (un.length) {
       h += '<div class="card"><h2>진행 중인 식사 <span class="count">' + un.length + '</span></h2><ul class="list">' + un.map(mealRow).join('') + '</ul></div>';
@@ -536,9 +659,13 @@
     var url = checkinUrl(m);
     var h = backLink();
 
-    h += '<div class="card"><h2>총무</h2><select id="org-sel"><option value="">총무 선택 (선택사항)</option>' +
-      S.data.members.map(function (n) { return '<option value="' + esc(n) + '"' + (n === m.organizer ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') +
-      '</select><p class="hint" style="margin:6px 0 0">그날 식사하는 사람 중 경기에서 가장 많이 진 사람(같으면 나이 어린 사람)이에요. 기록에 남아요.</p></div>';
+    var orgNames = attNames(m); if (m.organizer && orgNames.indexOf(m.organizer) < 0) orgNames = orgNames.concat([m.organizer]);
+    h += '<div class="card"><h2>총무 <span class="count">' + (m.organizer ? esc(m.organizer) : '미정') + '</span></h2>' +
+      '<p class="hint" style="margin:0 0 8px">이 식사의 정산을 마감할 때까지 책임지는 사람이에요. 함께 드신 분 중에서 그날 가장 많이 진 사람(같으면 나이 어린 사람)이 맡아요.' +
+      (m.hold ? '<br><b>⏸ 충전 대기 중</b> · 금액은 저장돼 있어요. 충전이 기록되면 다시 마감해 주세요.' : '') + '</p>' +
+      '<label class="field" for="org-sel">총무 넘기기</label><select id="org-sel">' + (m.organizer ? '' : '<option value="">총무 선택</option>') +
+      orgNames.map(function (n) { return '<option value="' + esc(n) + '"' + (n === m.organizer ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') +
+      '</select></div>';
     h += attBox(m);
 
     var req = !!(S.data.settings || {}).receiptRequired;
@@ -562,6 +689,7 @@
       '<div class="row"><input type="tel" id="treat" inputmode="numeric" placeholder="예) 30000" value="' + esc(UI.treat) + '"><button class="btn ghost sm fixed" data-act="treat-all" style="align-self:center">전액</button></div>' +
       '</details>' +
       '<div class="preview" id="preview"></div>' +
+      '<div id="block-box"></div>' +
       '<div class="btn-row"><button class="btn" id="close-btn" data-act="close" disabled>금액 확정 · 확인 요청</button></div>' +
       '<p class="hint">체크한 사람끼리 똑같이 나눠요. 참석자에게 확인 요청이 가고, 이의가 없으면 대기시간이 지난 뒤 각자 모임통장 잔액에서 차감돼요.</p></div>';
     h += '<details class="opt" style="margin-top:12px"><summary>QR로도 체크인 받기 (선택)</summary>' +
@@ -737,7 +865,7 @@
   function logout() {
     UI.audit = null;
     TM.store.del('pin');
-    S.pin = ''; S.role = ''; S.data = null; S.contacts = null; S.sig = ''; S.mode = 'home'; S.activeId = '';
+    S.pin = ''; S.role = ''; S.data = null; S.contacts = null; S.phones = null; S.sig = ''; S.mode = 'home'; S.activeId = '';
     render();
   }
 
@@ -800,11 +928,15 @@
       case 'home': S.mode = 'home'; render(); popMealState(); break;
       case 'open-meal': openMeal(b.getAttribute('data-id')); break;
 
-      case 'create':
+      case 'create': {
+        var who = myMember() || UI.newMeal.organizer;
+        if (!who) { TM.toast('내 이름을 먼저 골라 주세요. 식사를 시작하는 사람이 총무예요.', true); return; }
+        UI.newMeal.organizer = who;
         run(pinPost('createMeal', UI.newMeal), '식사를 시작했어요.').then(function (res) {
-          if (res && res.meal) { UI.newMeal.place = ''; UI.newMeal.memo = ''; UI.newMeal.organizer = ''; openMeal(res.meal.id); }
+          if (res && res.meal) { UI.newMeal.place = ''; UI.newMeal.memo = ''; UI.newMeal.organizer = ''; UI.newMeal.orgTouched = false; openMeal(res.meal.id); }
         });
         break;
+      }
 
       case 'copy-link':
         TM.copy(checkinUrl(m)).then(function () { TM.toast('링크를 복사했어요.'); }, function () { TM.toast('복사하지 못했어요.', true); });
@@ -864,7 +996,7 @@
         var r = TM.computeShares(pay, names);
         if (!r) return;
         if (fromBal) r.amounts[treater] += treat; // 쏜 사람은 자기 몫 + 쏜 금액
-        var bal = S.data.balances || {};
+        var bal = balForMeal(m);
         var st0 = S.data.settings || {};
         var sf = TM.shortfalls(r.amounts, bal, st0);
         var short = sf.hard.concat(sf.soft);
@@ -877,10 +1009,14 @@
           ? '영수증 ' + won(total) + ' 전액을 ' + treater + '님이 쐈어요.\n아무도 차감되지 않고 바로 확정돼요. 기록할까요?'
           : (treat > 0 ? '영수증 ' + won(total) + ' 중 ' + treater + '님이 ' + won(treat) + ' 쏨\n나눌 금액 ' + won(pay) : '총 ' + won(total)) +
             ' · ' + names.length + '명\n인당 ' + TM.perPersonText(r) + '\n\n마감하고 확인 요청을 보낼까요?';
-        if (sf.hard.length) {
-          alert('이 식사로 잔액이 마이너스가 되는 사람이 있어서 마감할 수 없어요:\n' + sf.hard.map(reasonText).join('\n') + '\n\n' + (isAdmin() ? '먼저 충전을 받아 \'충전 기록\'을 남긴 뒤 다시 마감해 주세요.' : '그 분이 모임통장에 입금하고 관리자가 충전을 기록한 뒤에 다시 마감해 주세요.'));
+        var holding = sf.hard.length > 0 && UI.holdNext;
+        if (sf.hard.length && !holding) {
+          showBlock(sf.hard, reasonText);
+          TM.toast('잔액이 부족한 분이 있어서 마감할 수 없어요. 바로 넣어 달라고 말씀해 주세요.', true);
           return;
         }
+        var bb = document.getElementById('block-box'); if (bb) bb.innerHTML = '';
+        if (holding) msg = '충전 대기로 금액만 저장할게요.\n' + sf.hard.map(reasonText).join('\n') + '\n\n확인 요청은 보내지 않고, 이 몫은 예상 잔액에 미리 반영돼요. 충전이 기록되면 다시 열어 마감해 주세요.';
         if (sf.soft.length) {
           msg = (TM.negMode(st0) === 'grace'
             ? '이 식사로 마이너스가 되는 사람이 있어요. (한 번 식사 금액 ' + won(st0.negLimit || 0) + ' 이내라 마감은 가능해요)\n'
@@ -889,7 +1025,9 @@
               ? '\n\n마이너스가 된 지 ' + (st0.graceDays || 7) + '일 안에 충전하지 않으면 그 분이 낀 식사는 마감할 수 없어요.\n\n마감할까요?'
               : '\n\n마이너스는 다른 회원의 충전금을 쓰는 거예요. 먼저 충전을 받아 기록한 뒤 마감하길 권해요.\n\n그래도 지금 마감할까요?');
         }
-        if (m.organizer && names.indexOf(m.organizer) < 0 && !confirm('총무로 기록된 ' + m.organizer + '님이 함께 드신 분에 없어요.\n총무는 식사하는 사람 중에서 정하는 게 규칙이에요. 그래도 마감할까요?')) return;
+        if (!m.organizer) { TM.toast('총무가 정해지지 않았어요. 위에서 총무를 골라 주세요.', true); return; }
+        if (names.indexOf(m.organizer) < 0) { TM.toast('총무 ' + m.organizer + '님이 함께 드신 분에 없어요. 총무를 넘기거나 함께 드신 분에 넣어 주세요.', true); return; }
+        if (false && !confirm('총무로 기록된 ' + m.organizer + '님이 함께 드신 분에 없어요.\n총무는 식사하는 사람 중에서 정하는 게 규칙이에요. 그래도 마감할까요?')) return;
         if (cardName) msg = '결제 카드: ' + cardName + '\n' + msg;
         if (payerName) msg = payerName + '님이 본인 카드로 먼저 냄 (대납) → 마감 뒤 모임통장에서 돌려줘야 해요\n' + msg;
         if (!confirm(msg)) return;
@@ -897,14 +1035,14 @@
           ? pinPost('uploadReceipt', { mealId: m.id, image: UI.receipt }).then(function () { UI.receipt = null; })
           : Promise.resolve())
           .then(function () {
-            return pinPost('closeMeal', { mealId: m.id, names: names, total: total, treat: treat, treater: treater, treatFrom: fromBal ? 'balance' : 'own', card: cardName, payer: payerName, force: sf.soft.length > 0 });
+            return pinPost('closeMeal', { mealId: m.id, names: names, total: total, treat: treat, treater: treater, treatFrom: fromBal ? 'balance' : 'own', card: cardName, payer: payerName, force: sf.soft.length > 0, hold: holding });
           })
           .then(function (res) {
-            if (res && res.needTopup) throw new Error('잔액이 부족한 사람이 있어요: ' + res.needTopup.map(function (x) { return x.name; }).join(', ') + '. 충전을 먼저 기록해 주세요.');
+            if (res && res.needTopup && !res.held) throw new Error('잔액이 부족한 사람이 있어요: ' + res.needTopup.map(function (x) { return x.name; }).join(', ') + '. 충전을 먼저 기록해 주세요.');
             UI.treat = ''; UI.treater = ''; UI.treaterOther = false; UI.treatFrom = 'own'; UI.card = ''; UI.payer = '';
             return res;
           });
-        run(job, pay === 0 && !fromBal ? '쏨으로 기록했어요.' : '확인 요청을 보냈어요.');
+        run(job, holding ? '금액을 저장해 뒀어요. 충전이 기록되면 다시 마감해 주세요.' : pay === 0 && !fromBal ? '쏨으로 기록했어요.' : '확인 요청을 보냈어요.');
         break;
       }
 
@@ -1023,8 +1161,8 @@
         if (!who) { TM.toast('누구의 기록인지 골라주세요.', true); return; }
         if (!(amt > 0)) { TM.toast('금액을 입력해주세요.', true); return; }
         if (!UI.topupReq) UI.topupReq = 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-        run(pinPost('addTopup', { name: who, amount: f.kind === 'out' ? -amt : amt, date: f.date, memo: f.memo, reqId: UI.topupReq }),
-          who + '님 ' + (f.kind === 'out' ? '환급' : '충전') + '을 기록했어요.', { label: '기록 중…' }).then(function (res) {
+        run(pinPost('addTopup', { name: who, amount: f.kind === 'out' && isAdmin() ? -amt : amt, date: f.date, memo: f.memo, reqId: UI.topupReq, by: isPayer() ? (TM.store.get('name') || '') : '' }),
+          who + '님 ' + (f.kind === 'out' && isAdmin() ? '환급' : '충전') + '을 기록했어요.', { label: '기록 중…' }).then(function (res) {
           if (res) { UI.topupReq = null; UI.topup.amount = null; UI.topup.memo = ''; UI.topup.name = ''; render(); }
         });
         break;
@@ -1033,6 +1171,53 @@
         if (!confirm('이 충전 기록을 취소할까요?')) return;
         run(pinPost('removeTopup', { id: b.getAttribute('data-id') }), '기록을 취소했어요.');
         break;
+      case 'block-nudge': { var bx = (UI.block || [])[Number(b.getAttribute('data-i'))]; if (bx) shareOrCopy(blockMessage(bx), bx.name + '님께 보낼'); break; }
+      case 'block-sms': {
+        var by = (UI.block || [])[Number(b.getAttribute('data-i'))], bph = by && smsPhone(by.name);
+        if (!bph) { TM.toast('등록된 휴대폰 번호가 없어요.', true); return; }
+        window.location.href = 'sms:' + bph + (/iPhone|iPad|iPod/.test(navigator.userAgent) ? '&' : '?') + 'body=' + encodeURIComponent(blockMessage(by));
+        break;
+      }
+      case 'call': {
+        var cp = smsPhone(b.getAttribute('data-name'));
+        if (!cp) { TM.toast('등록된 휴대폰 번호가 없어요.', true); return; }
+        window.location.href = 'tel:' + cp;
+        break;
+      }
+      case 'late-nudge': case 'late-sms': {
+        var lm = S.data.meals.filter(function (x) { return x.id === b.getAttribute('data-id'); })[0];
+        if (!lm) break;
+        if (a === 'late-sms') {
+          var lp = lm.organizer ? smsPhone(lm.organizer) : '';
+          if (!lp) { TM.toast('등록된 휴대폰 번호가 없어요.', true); return; }
+          window.location.href = 'sms:' + lp + (/iPhone|iPad|iPod/.test(navigator.userAgent) ? '&' : '?') + 'body=' + encodeURIComponent(lateMessage(lm));
+        } else shareOrCopy(lateMessage(lm), '재촉');
+        break;
+      }
+      case 'block-hold':
+        UI.holdNext = true;
+        var cb = document.getElementById('close-btn');
+        if (cb) cb.click();
+        UI.holdNext = false;
+        break;
+      case 'block-ask-admin':
+        if (UI.block && UI.block.length) shareOrCopy(askAdminMessage(UI.block), '관리자에게 보낼');
+        break;
+      case 'block-nudge-all': {
+        var all = UI.block || [];
+        if (!all.length) break;
+        var st1 = S.data.settings || {};
+        shareOrCopy('[' + (S.data.group || '막사정산') + '] 지금 식사 정산을 마감하려는데 잔액이 부족해서 마감이 안 돼요. 아래 분들은 지금 모임통장으로 보내 주시고 알려 주세요.\n' +
+          all.map(function (x) { var a = blockAmounts(x); return '- ' + x.name + ' 최소 ' + won(a.min) + ' (권장 ' + won(a.rec) + ')'; }).join('\n') + (st1.note ? '\n' + st1.note : ''), '전체');
+        break;
+      }
+      case 'nudge-sms': {
+        var sn = b.getAttribute('data-name'), ph = smsPhone(sn);
+        if (!ph) { TM.toast('등록된 휴대폰 번호가 없어요.', true); return; }
+        var sep = /iPhone|iPad|iPod/.test(navigator.userAgent) ? '&' : '?'; // 아이폰은 &body=, 안드로이드는 ?body=
+        window.location.href = 'sms:' + ph + sep + 'body=' + encodeURIComponent(nudgeMessage(sn));
+        break;
+      }
       case 'nudge': {
         var nn = b.getAttribute('data-name'), txt = nudgeMessage(nn);
         if (navigator.share) {
@@ -1127,8 +1312,13 @@
     else if (t.id === 'tp-kind') { UI.topup.kind = t.value; UI.topup.amount = null; render(); }
     else if (t.id === 'tp-date') UI.topup.date = t.value || TM.todayYmd();
     else if (t.id === 'nm-date') UI.newMeal.date = t.value || TM.todayYmd();
-    else if (t.id === 'nm-org') UI.newMeal.organizer = t.value;
-    else if (t.id === 'org-sel') { var mm = active(); if (mm) run(pinPost('setOrganizer', { mealId: mm.id, name: t.value }), '총무를 ' + (t.value ? t.value + '님으로 ' : '비우도록 ') + '기록했어요.'); }
+    else if (t.id === 'nm-org') { UI.newMeal.organizer = t.value; UI.newMeal.orgTouched = true; }
+    else if (t.id === 'org-sel') {
+      var mm = active();
+      if (!mm || !t.value) return;
+      if (mm.organizer && t.value !== mm.organizer && !confirm('총무를 ' + mm.organizer + '님에서 ' + t.value + '님으로 넘길까요?\n이 식사의 마감 책임이 ' + t.value + '님께 넘어가요.')) { t.value = mm.organizer; return; }
+      run(pinPost('setOrganizer', { mealId: mm.id, name: t.value }), '총무를 ' + t.value + '님으로 기록했어요.');
+    }
   });
 
   app.addEventListener('keydown', function (e) {
