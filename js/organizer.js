@@ -205,8 +205,8 @@
       '<option value="in"' + (f.kind === 'in' ? ' selected' : '') + '>충전</option>' +
       '<option value="out"' + (f.kind === 'out' ? ' selected' : '') + '>환급(돌려줌)</option></select></div>' +
       '<div><label class="field" for="tp-amount">금액 (원)</label><input type="tel" id="tp-amount" inputmode="numeric" value="' + esc(amount) + '"></div></div>' +
-      '<div class="row"><div><label class="field" for="tp-date">날짜</label><input type="date" id="tp-date" value="' + esc(f.date) + '"></div>' +
-      '<div><label class="field" for="tp-memo">메모 (선택)</label><input type="text" id="tp-memo" maxlength="50" value="' + esc(f.memo) + '"></div></div>' +
+      '<label class="field" for="tp-date">날짜</label><input type="date" id="tp-date" value="' + esc(f.date) + '">' +
+      '<label class="field" for="tp-memo">메모 (선택)</label><input type="text" id="tp-memo" maxlength="50" value="' + esc(f.memo) + '">' +
       '<div class="btn-row"><button class="btn" data-act="add-topup">기록하기</button></div>';
   }
 

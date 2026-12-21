@@ -113,6 +113,9 @@ input[type=text], input[type=password], input[type=date], input[type=tel], input
   min-height: 48px;
   outline: none;
 }
+/* 아이폰 날짜 칸은 기본 너비가 고정돼 있어 화면 밖으로 삐져나가요 */
+input[type=date] { -webkit-appearance: none; appearance: none; display: block; min-width: 0; max-width: 100%; text-align: left; }
+input[type=date]::-webkit-date-and-time-value { text-align: left; min-height: 1.2em; }
 input:focus, select:focus, textarea:focus { border-color: var(--court-2); box-shadow: 0 0 0 3px rgba(43, 106, 80, .18); }
 textarea { resize: vertical; min-height: 84px; }
 .row { display: flex; gap: 8px; align-items: stretch; }
