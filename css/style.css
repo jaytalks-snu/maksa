@@ -292,3 +292,8 @@ body.working::before { content: ''; position: fixed; left: 0; top: 0; height: 3p
 @keyframes tm-slide { 0% { left: -40%; } 100% { left: 100%; } }
 body.working { cursor: progress; }
 body.working button:disabled { opacity: .6; }
+
+/* 오늘 할 일 한 줄, 접어 둔 목록 */
+a.todo{font-weight:700;color:var(--court-2);text-decoration:underline}
+details.fold{margin:0 0 14px}
+details.fold>summary{cursor:pointer;font-weight:700;padding:10px 4px}
