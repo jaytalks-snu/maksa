@@ -26,6 +26,7 @@
     payer: '',
     cardAdd: '',
     receipt: null,
+    scan: null,        // 영수증에서 읽은 금액 제안 { state: 'busy'|'done', list: [금액…] }
     topup: { name: '', kind: 'in', amount: null, date: TM.todayYmd(), memo: '' },
     addCk: '',
     att: {},
@@ -189,7 +190,7 @@
     UI.treatFrom = m.treat > 0 && m.treatFrom === 'balance' ? 'balance' : 'own';
     UI.card = m.payer ? PAID : (m.card || '');
     UI.payer = m.payer || '';
-    UI.receipt = null;
+    UI.receipt = null; UI.scan = null;
     UI.att = {}; UI.attSeen = {};
   }
 
@@ -649,6 +650,23 @@
     return '<p style="margin:0 0 12px"><a href="#" data-act="home" style="color:var(--court-2);font-weight:700;text-decoration:none">← 목록으로</a></p>';
   }
 
+  // 영수증 사진에서 읽은 금액 제안. 틀릴 수 있어서 자동으로 채우지 않고, 누르면 총액 칸에 넣어요.
+  function scanBox() {
+    var sc = UI.scan;
+    if (!sc) return '';
+    if (sc.state === 'busy') return '<p class="hint" style="margin:6px 0 0">영수증에서 금액을 읽는 중… (기다리지 않고 바로 입력해도 돼요)</p>';
+    var list = sc.list || [];
+    if (!list.length) return '';
+    var cur = Number(UI.total) || 0;
+    if (cur && list.indexOf(cur) >= 0) return '<p class="hint" style="margin:6px 0 0">✓ 영수증에서 읽은 금액과 같아요.</p>';
+    var btns = list.map(function (v) { return '<button type="button" class="btn ghost sm" data-act="use-scan" data-v="' + v + '">' + won(v) + ' 사용</button>'; }).join(' ');
+    return '<div style="margin:6px 0 0"><div class="hint" style="margin:0 0 4px">' + (cur ? '영수증에서는 ' + list.map(won).join(' 또는 ') + '으로 읽혔어요. 입력한 금액이 맞는지 확인해 주세요.' : '영수증에서 읽은 금액이에요. 틀릴 수 있으니 영수증과 꼭 맞춰 보세요.') + '</div>' + btns + '</div>';
+  }
+  function refreshScan() {
+    var box = document.getElementById('scan-box');
+    if (box) box.innerHTML = scanBox();
+  }
+
   function receiptStatus(m) {
     if (UI.receipt) return '사진을 골랐어요 ✓ 마감하면 함께 올라가요.';
     if (m.hasReceipt) return '이미 올라가 있어요 ✓ <a href="#" data-act="show-receipt">보기</a> · 바꾸려면 새 사진을 고르세요.';
@@ -850,6 +868,7 @@
       '<p class="hint" id="receipt-status" style="margin:6px 0 0">' + receiptStatus(m) + '</p>' +
       '<label class="field" for="total" style="margin-top:12px">영수증 총액 (원)</label>' +
       '<input type="tel" id="total" inputmode="numeric" placeholder="예) 112000" value="' + esc(UI.total) + '">' +
+      '<div id="scan-box">' + scanBox() + '</div>' +
       '<label class="field" for="card-sel" style="margin-top:12px">결제한 카드 ' + (cardRequired() ? '(필수)' : '(선택)') + '</label><select id="card-sel">' + cardOptions(UI.card === PAID ? '' : UI.card, '카드 주인 고르기') + '<option value="' + PAID + '"' + (UI.card === PAID ? ' selected' : '') + '>회원이 본인 카드로 먼저 냈어요 (대납)</option></select>' +
         (UI.card === PAID ? '<label class="field" for="payer-sel">먼저 낸 사람</label><select id="payer-sel">' + paidOptions(m) + '</select><p class="hint" style="margin:6px 0 0">모임통장에서 그 분께 이 식사 결제액을 돌려줘야 해요. 돌려주면 관리자가 정산 완료로 표시해요.</p>'
           : '<p class="hint" style="margin:6px 0 0">모임통장 카드를 누구 것으로 긁었는지 골라요. 전액을 본인 카드로 쏜 날은 비워 두세요.</p>') +
@@ -1140,6 +1159,15 @@
         break;
       }
 
+      case 'use-scan': {
+        var uv = String(Number(b.getAttribute('data-v')) || '');
+        if (!uv) break;
+        UI.total = uv;
+        var ti = document.getElementById('total');
+        if (ti) ti.value = uv;
+        refreshScan(); updatePreview();
+        break;
+      }
       case 'show-receipt':
         TM.showReceipt(m.id);
         break;
@@ -1523,6 +1551,7 @@
       var digits = t.value.replace(/[^\d]/g, '');
       if (digits !== t.value) t.value = digits;
       UI.total = digits;
+      refreshScan();
       updatePreview();
     } else if (t.id === 'audit-toss') { var dgT = t.value.replace(/[^\d-]/g, ''); UI.audit = UI.audit || {}; UI.audit.toss = dgT; var nT = dgT.replace(/^-?/, ''); t.value = (dgT.charAt(0) === '-' ? '-' : '') + nT.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
     } else if (t.id === 'audit-memo') { UI.audit = UI.audit || {}; UI.audit.memo = t.value;
@@ -1567,7 +1596,14 @@
       if (st1) st1.textContent = '사진을 줄이는 중…';
       TM.compressImage(t.files[0]).then(function (url) {
         UI.receipt = url;
-        updatePreview();
+        UI.scan = { state: 'busy', list: [] };
+        updatePreview(); refreshScan();
+        // 인식은 뒤에서 따로 돌려요. 실패하거나 늦어도 총무는 그냥 직접 입력하면 돼요.
+        TM.post('scanReceipt', { pin: S.pin, image: url }).then(function (r) {
+          if (UI.receipt !== url) return; // 그 사이 다른 사진을 골랐으면 버려요
+          UI.scan = { state: 'done', list: (r && r.candidates) || [] };
+          refreshScan();
+        }).catch(function () { if (UI.receipt === url) { UI.scan = null; refreshScan(); } });
       }).catch(function (err) { TM.toast(err.message, true); updatePreview(); });
     }
     else if (t.id === 'tp-name') UI.topup.name = t.value;
