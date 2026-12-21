@@ -87,7 +87,7 @@
           return '<li style="display:block"><div class="stat-line" style="align-items:center"><div class="who">' + esc(x.name) +
             '<div class="hint" style="margin:0;font-weight:400">예상 잔액 ' + won(x.proj) + ' · 이번 ' + won(x.amount) + ' → 최소 ' + won(a.min) + ' 필요 · 권장 ' + won(a.rec) + '</div></div>' +
             (asked ? '<span class="badge">송금 신청 ' + won(asked.amount) + ' · 입금 확인 대기</span>' : '') + '</div>' +
-            '<div class="row-act">' + (phn ? '<button class="btn ghost sm" data-act="hs-sms" data-id="' + esc(m.id) + '" data-i="' + i + '">문자</button><button class="btn ghost sm" data-act="call" data-name="' + esc(x.name) + '">전화</button>' : '') +
+            '<div class="row-act">' + (phn ? '<button class="btn ghost sm" data-act="hs-sms" data-id="' + esc(m.id) + '" data-i="' + i + '">문자</button><button class="btn ghost sm" data-act="call" data-name="' + esc(x.name) + '">전화</button>' : '') + mailBtn(x.name, 'hs', m.id, i) +
             '<button class="btn sm" data-act="hs-nudge" data-id="' + esc(m.id) + '" data-i="' + i + '">' + (asked ? '다시 요청하기' : '독촉 보내기') + '</button></div></li>';
         }).join('') + '</ul>' + (hs.length > 1 ? '<div class="btn-row"><button class="btn ghost" data-act="hs-nudge-all" data-id="' + esc(m.id) + '">모두에게 한 번에 보내기</button></div>' : '') + '</div>';
       }
@@ -117,7 +117,8 @@
       list.map(function (m) {
         var d = daysSince(m.date), ph = isAdmin() && m.organizer ? smsPhone(m.organizer) : '';
         var acts = isAdmin() ? '<div><button class="btn ghost sm" style="margin-top:6px" data-act="late-nudge" data-id="' + esc(m.id) + '">총무에게 재촉</button>' +
-          (ph ? '<button class="btn ghost sm" style="margin:6px 0 0 6px" data-act="late-sms" data-id="' + esc(m.id) + '">문자</button><button class="btn ghost sm" style="margin:6px 0 0 6px" data-act="call" data-name="' + esc(m.organizer) + '">전화</button>' : '') + '</div>' : '';
+          (ph ? '<button class="btn ghost sm" style="margin:6px 0 0 6px" data-act="late-sms" data-id="' + esc(m.id) + '">문자</button><button class="btn ghost sm" style="margin:6px 0 0 6px" data-act="call" data-name="' + esc(m.organizer) + '">전화</button>' : '') +
+          (m.organizer ? mailBtn(m.organizer, 'late', m.id).replace('class="btn ghost sm"', 'class="btn ghost sm" style="margin:6px 0 0 6px"') : '') + '</div>' : '';
         var shortBox = heldBox(m);
         return '<li style="display:block"><div class="stat-line" style="align-items:center;cursor:pointer" data-act="open-meal" data-id="' + esc(m.id) + '"><div class="who">' + esc(TM.fmtDate(m.date)) +
           '<div class="hint" style="margin:0">총무 ' + esc(m.organizer || '미정') + (d ? ' · ' + d + '일째' : '') + (m.hold ? ' · 충전 대기 ' + won(m.total) : '') + '</div></div>' +
@@ -135,10 +136,13 @@
   function canTopup() { return isAdmin() || isPayer(); } // 충전 기록은 관리자와 결제 담당(입금을 확인하는 분)이 해요
 
   function loadContacts() {
-    // 총무PIN: 독촉용 휴대폰 번호만 (이메일·신청 내용은 안 받아요). 한 번 받으면 로그아웃 전까지 다시 받지 않아요.
+    // 결제 담당은 전원, 총무는 처리 중인 식사 참석자와 충전이 필요한 분의 전화·메일만 받아요(신청 내용은 안 받아요). 한 번 받으면 로그아웃 전까지 다시 받지 않아요.
     if (S.pin && !isAdmin()) { // 총무·결제 담당
       if (S.phones) return Promise.resolve();
-      return TM.post('phones', { pin: S.pin }).then(function (r) { S.phones = {}; (r.phones || []).forEach(function (x) { S.phones[x.name] = x.phone; }); }).catch(function () { S.phones = null; });
+      return TM.post('phones', { pin: S.pin }).then(function (r) {
+        S.phones = {}; S.mails = {}; S.reachScope = r.scope || 'all';
+        (r.phones || []).forEach(function (x) { if (x.phone) S.phones[x.name] = x.phone; if (x.email) S.mails[x.name] = x.email; });
+      }).catch(function () { S.phones = null; });
     }
     if (!S.pin || !isAdmin()) return Promise.resolve();
     return TM.post('contacts', { pin: S.pin }).then(function (r) { S.contacts = r.contacts || []; }).catch(function () { /* 서버를 아직 새 버전으로 배포하지 않았으면 연락처 기능만 빠져요 */ });
@@ -317,6 +321,31 @@
     return n.length >= 9 ? n : '';
   }
 
+  // 등록된 이메일 주소 (관리자는 연락처 목록에서, 결제 담당·총무는 서버가 허락한 범위에서)
+  function mailOf(name) {
+    var c = (S.contacts || []).filter(function (x) { return x.name === name && x.state === 'ok'; })[0];
+    var m = c && c.email ? c.email : (S.mails && S.mails[name]) || '';
+    return /^[^\s@]+@[^\s@]+$/.test(m) ? String(m).trim() : '';
+  }
+  // 명단에서 이름을 누르면 나오는 연락 패널: 전화 · 문자 · 메일 (누르면 폰의 전화·문자·메일 앱이 열려요)
+  function reachPanel() {
+    var n = UI.reachName;
+    if (!n || (S.data.members || []).indexOf(n) < 0) return '';
+    var ph = smsPhone(n), ml = mailOf(n);
+    var h = '<div class="reach" style="margin:8px 0 0"><div class="hint" style="margin:0 0 6px"><b>' + esc(n) + '</b>님께 연락하기' + (ph ? ' · ' + esc(ph.replace(/^(\d{3})(\d{3,4})(\d{4})$/, '$1-$2-$3')) : '') + '</div>';
+    if (ph || ml) {
+      h += '<div class="btn-row">' + (ph ? '<a class="btn ghost" href="tel:' + esc(ph) + '">전화</a><a class="btn ghost" href="sms:' + esc(ph) + '">문자</a>' : '') + (ml ? '<a class="btn ghost" href="mailto:' + esc(ml) + '">메일</a>' : '') + '</div>';
+    } else {
+      h += '<p class="hint" style="margin:0">' + (S.reachScope === 'limited' ? '총무는 지금 처리 중인 식사 참석자와 충전이 필요한 분의 연락처만 볼 수 있어요.' : '등록된 연락처가 없어요. 아직 가입 전이거나 연락처를 넣지 않은 분이에요.') + '</p>';
+    }
+    return h + '</div>';
+  }
+  // 메일 버튼: kind는 어떤 문구를 채울지 (nudge 개인 충전 안내 · hs 충전 대기 식사 · late 총무 재촉 · block 마감 막힘)
+  function mailBtn(name, kind, id, i) {
+    if (!mailOf(name)) return '';
+    return '<button class="btn ghost sm" data-act="mail" data-name="' + esc(name) + '" data-kind="' + kind + '"' + (id ? ' data-id="' + esc(id) + '"' : '') + (i !== undefined ? ' data-i="' + i + '"' : '') + '>메일</button>';
+  }
+
   function balanceCard() {
     var d = S.data, rows = balanceRows(), st = d.settings || {};
     if (!rows.length) return '';
@@ -330,6 +359,7 @@
         var badge = isLow ? '<span class="badge bad">' + (TM.proj(r.b) < 0 ? '마이너스' + (r.b.negDays ? ' ' + r.b.negDays + '일째' : '') : '충전 필요') + (left !== null ? ' · ' + left + '회분' : '') + '</span>' : '';
         var acts = badge + (fresh ? '<span class="tag">아직 시작 안 함</span>' : '') +
           (isLow && smsPhone(r.name) ? '<button class="btn ghost sm" data-act="nudge-sms" data-name="' + esc(r.name) + '">문자로 보내기</button><button class="btn ghost sm" data-act="call" data-name="' + esc(r.name) + '">전화</button>' : '') +
+          (isLow ? mailBtn(r.name, 'nudge') : '') +
           (isLow ? '<button class="btn ghost sm" data-act="nudge" data-name="' + esc(r.name) + '">' + (smsPhone(r.name) ? '카톡 등으로' : '독촉 보내기') + '</button>' : '') +
           (canTopup() ? '<button class="btn ghost sm" data-act="fill-topup" data-name="' + esc(r.name) + '">충전</button>' : '') +
           (r.b.pending ? '<span class="hint" style="margin-left:auto">대기 ' + won(r.b.pending) + '</span>' : '');
@@ -476,7 +506,7 @@
         var ph = smsPhone(x.name);
         return '<li style="display:block"><div class="stat-line" style="align-items:center"><div class="who">' + esc(x.name) +
           '<div class="hint" style="margin:0;font-weight:400">예상 잔액 ' + won(x.proj) + ' · 이번 ' + won(x.amount) + ' → 최소 ' + won(blockAmounts(x).min) + ' 필요 · 권장 ' + won(blockAmounts(x).rec) + '</div></div>' +
-          '<div class="right">' + (ph ? '<button class="btn ghost sm" data-act="block-sms" data-i="' + i + '">문자</button><button class="btn ghost sm" data-act="call" data-name="' + esc(x.name) + '">전화</button>' : '') +
+          '<div class="right">' + (ph ? '<button class="btn ghost sm" data-act="block-sms" data-i="' + i + '">문자</button><button class="btn ghost sm" data-act="call" data-name="' + esc(x.name) + '">전화</button>' : '') + mailBtn(x.name, 'block', '', i) +
           '<button class="btn sm" data-act="block-nudge" data-i="' + i + '">지금 넣어달라고 보내기</button></div></div></li>';
       }).join('') + '</ul>' +
       (items.length > 1 ? '<div class="btn-row"><button class="btn ghost" data-act="block-nudge-all">모두에게 한 번에 보내기</button></div>' : '') +
@@ -583,8 +613,6 @@
 
     {
     var mailOn = d.hasEmail || {};
-    var phones = {};
-    (S.contacts || []).forEach(function (c) { if (c.phone) phones[c.name] = c.phone; });
     var notReg = S.contacts ? S.contacts.filter(function (c) { return c.state !== 'ok'; }).map(function (c) { return c.name; }) : [];
     h += '<details class="opt fold" id="roster-box"' + ((UI.rosterOpen || (isAdmin() && !d.members.length)) ? ' open' : '') + '><summary>명단 · 연락처 ' + d.members.length + '명</summary>';
     h += '<div class="card"><h2>명단 <span class="count">' + d.members.length + '명</span></h2>' +
@@ -592,12 +620,10 @@
         (notReg.length ? ' · 아직: ' + notReg.map(esc).join(', ') : ' ✓') + '</p>' : '') +
       (d.members.length
         ? '<div class="chips">' + d.members.map(function (n) {
-            return '<span class="chip">' + esc(n) +
-              (phones[n] ? '<a href="tel:' + esc(phones[n].replace(/-/g, '')) + '" title="' + esc(phones[n]) + '로 전화" aria-label="' + esc(n) + ' 전화">📞</a>' : '') +
- 
+            return '<span class="chip' + (UI.reachName === n ? ' on' : '') + '"><button data-act="reach" data-name="' + esc(n) + '" aria-label="' + esc(n) + ' 연락하기" aria-expanded="' + (UI.reachName === n) + '">' + esc(n) + '</button>' +
               (isAdmin() && mailOn[n] ? '<button data-act="test-mail" data-name="' + esc(n) + '" title="알림 메일 테스트" aria-label="' + esc(n) + ' 알림 메일 테스트">✉</button>' : '') +
               (isAdmin() ? '<button data-act="rm-member" data-name="' + esc(n) + '" aria-label="' + esc(n) + ' 빼기">✕</button>' : '') + '</span>';
-          }).join('') + '</div>'
+          }).join('') + '</div>' + reachPanel()
         : '<p class="hint" style="margin:0 0 8px">아직 명단이 비어 있어요. 모임 사람들 이름을 추가해주세요.</p>') +
       ((d.invited || []).length ? '<details class="meal" style="margin:0 0 10px"><summary><div class="t">초대 중 (아직 참여 전)</div><div class="s">' + d.invited.length + '명</div></summary><div class="chips" style="margin-top:8px">' + d.invited.map(function (n) { return '<span class="chip">' + esc(n) + '</span>'; }).join('') + '</div><p class="hint" style="margin:6px 0 0">본인이 앱에서 참여를 누르면 위 명단으로 올라와요.</p></details>' : '') +
       (isAdmin() ? '<label class="field" for="am">이름</label><input type="text" id="am" maxlength="20" placeholder="새 이름" value="' + esc(UI.addMember) + '">' +
@@ -1013,7 +1039,7 @@
   function logout() {
     UI.audit = null;
     TM.store.del('pin');
-    S.pin = ''; S.role = ''; S.data = null; S.contacts = null; S.phones = null; S.sig = ''; S.mode = 'home'; S.activeId = '';
+    S.pin = ''; S.role = ''; S.data = null; S.contacts = null; S.phones = null; S.mails = null; S.reachScope = ''; S.sig = ''; S.mode = 'home'; S.activeId = '';
     render();
   }
 
@@ -1361,6 +1387,28 @@
         window.location.href = 'tel:' + cp;
         break;
       }
+      case 'mail': {
+        var mn = b.getAttribute('data-name'), mk = b.getAttribute('data-kind'), mto = mailOf(mn), mbody = '', msub = '[' + (S.data.group || '막사정산') + '] ';
+        if (!mto) { TM.toast('등록된 이메일이 없어요.', true); return; }
+        if (mk === 'nudge') { mbody = nudgeMessage(mn); msub += '모임통장 충전 부탁드려요'; }
+        else if (mk === 'hs' || mk === 'late') {
+          var mmeal = S.data.meals.filter(function (x) { return x.id === b.getAttribute('data-id'); })[0];
+          if (!mmeal) break;
+          if (mk === 'late') { mbody = lateMessage(mmeal); msub += '식사 마감 부탁드려요'; }
+          else { var mh = heldShort(mmeal)[Number(b.getAttribute('data-i'))]; if (!mh) break; mbody = blockMessage(mh); msub += '충전 부탁드려요'; }
+        } else if (mk === 'block') {
+          var mbx = (UI.block || [])[Number(b.getAttribute('data-i'))];
+          if (!mbx) break;
+          mbody = blockMessage(mbx); msub += '충전 부탁드려요';
+        }
+        window.location.href = 'mailto:' + mto + '?subject=' + encodeURIComponent(msub) + (mbody ? '&body=' + encodeURIComponent(mbody) : '');
+        break;
+      }
+      case 'reach':
+        UI.reachName = UI.reachName === b.getAttribute('data-name') ? '' : b.getAttribute('data-name');
+        UI.rosterOpen = true;
+        render();
+        break;
       case 'hs-nudge': case 'hs-sms': case 'hs-nudge-all': {
         var hm = S.data.meals.filter(function (x) { return x.id === b.getAttribute('data-id'); })[0];
         if (!hm) break;

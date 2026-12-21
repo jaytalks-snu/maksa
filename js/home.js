@@ -339,7 +339,7 @@
   function donateCard(d, me) {
     var st = d.settings || {}, fund = d.fund || { donated: 0, balance: 0 };
     var pend = pendingItems(d, me).some(function (x) { return x.kind === '후원'; });
-    var h = '<details class="opt fold" id="don-box"' + (S.donOpen || pend ? ' open' : '') + '><summary>후원하기 (선택)</summary><div class="card">' +
+    var h = '<details class="opt fold" id="don-box"' + (S.donOpen || pend ? ' open' : '') + '><summary>후원하기</summary><div class="card">' +
       '<p class="hint" style="margin:0 0 8px">기분 좋을 때 가볍게 보태 주세요. 후원금은 모임통장에 쌓였다가, 입금이 확인된 뒤에 시작하는 식사부터 먼저 쓰여요.' + (fund.donated > 0 ? ' 지금 남은 후원금 <b>' + won(fund.balance) + '</b>.' : '') + '</p>';
     h += pendingBox(d, me, '후원');
     h += '<label class="field" for="don-amount">후원 금액 (원)</label><input type="tel" id="don-amount" inputmode="numeric" placeholder="버튼을 누르면 올라가요" value="' + esc(S.donAmt) + '">' +

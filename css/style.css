@@ -163,6 +163,9 @@ textarea { resize: vertical; min-height: 84px; }
   border: 0; background: transparent; color: var(--muted); cursor: pointer; font-size: 15px;
   line-height: 1; padding: 0 0 0 2px; font-family: inherit;
 }
+.chip button[data-act="reach"] { color: inherit; font-size: 14px; padding: 0; }
+.chip.on { outline: 2px solid var(--court-2); }
+.reach .btn-row { margin-top: 0; }
 
 /* 큰 금액 */
 .amount-box { text-align: center; padding: 8px 0 2px; }
