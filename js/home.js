@@ -5,7 +5,7 @@
   var el = document.getElementById('mine');
   if (!el) return;
   var esc = TM.esc, won = TM.won;
-  var S = { gateName: '', data: null, err: '', busy: false, email: '', phone: '', editing: false, sending: false, hist: false, histAll: false, histOpen: {}, histPeriod: 'all' };
+  var S = { gateName: '', data: null, err: '', busy: false, email: '', phone: '', editing: false, sending: false, hist: false, histAll: false, histOpen: {}, histPeriod: 'all', donAmt: '', donReason: '', donOpen: false, donReq: null };
 
   // 처음 열었을 때(이 폰에 이름이 없을 때) 보이는 가입 화면: 이름을 고르고 연락처를 등록하면 앱이 열려요.
   // 이미 가입된 이름은 연락처를 바꾸지 않고 "이 이름이 나예요"로 이어서 쓸 수 있어요. (새 폰·홈 화면 앱·카톡 브라우저에서 다시 열 때)
@@ -219,6 +219,24 @@
     return h;
   }
 
+  // ───────── 후원: 모임통장으로 보낸 뒤 기록하면, 결제 담당이 입금을 확인한 뒤에 공개돼요 ─────────
+  function donateCard(d, me) {
+    var st = d.settings || {}, fund = d.fund || { donated: 0, balance: 0 };
+    var mine = (d.donations || []).filter(function (x) { return x.name === me && x.status === 'pending'; });
+    var h = '<div class="card"><h2>후원하기 <span class="count">선택</span></h2>' +
+      '<p class="hint" style="margin:0 0 8px">모임에 보태고 싶을 때 쓰세요. 후원금은 모임통장에 쌓였다가, 입금이 확인된 뒤에 시작하는 식사부터 순서대로 먼저 쓰여요. 다 쓰면 다시 멤버들이 나눠 내요.' + (fund.donated > 0 ? ' 지금 남은 후원금 <b>' + won(fund.balance) + '</b>.' : '') + '</p>';
+    if (mine.length) {
+      h += '<div class="banner ok" style="margin:0 0 8px">입금 확인을 기다리는 후원: ' + mine.map(function (x) { return won(x.amount); }).join(', ') + '<br><small>결제 담당이 입금을 확인하면 후원 내역에 공개돼요.</small></div>';
+    }
+    h += '<details class="opt" id="don-box"' + (S.donOpen ? ' open' : '') + '><summary>후원하는 방법</summary>' +
+      '<p class="hint" style="margin:6px 0 4px"><b>1. 모임통장으로 보내세요</b><br>' + (st.donateInfo ? esc(st.donateInfo).replace(/\n/g, '<br>') : '송금할 계좌는 단톡방 안내를 확인해 주세요.') + '</p>' +
+      '<p class="hint" style="margin:6px 0 4px"><b>2. 보낸 뒤 여기에 기록하세요</b></p>' +
+      '<label class="field" for="don-amount">후원 금액 (원)</label><input type="tel" id="don-amount" inputmode="numeric" placeholder="예) 50000" value="' + esc(S.donAmt) + '">' +
+      '<label class="field" for="don-reason">이유 (선택)</label><input type="text" id="don-reason" maxlength="100" placeholder="예) 우승 기념, 늘 고마워서" value="' + esc(S.donReason) + '">' +
+      '<div class="btn-row"><button class="btn" data-act="donate">송금했어요 · 후원 기록</button></div></details></div>';
+    return h;
+  }
+
   // 가입(이름 선택)을 마치기 전에는 아래 카드들(총무·장부·통계)을 감춰요. 화면에서만 가리는 것이라 주소를 직접 여는 것까지 막지는 않아요.
   var restEl = document.getElementById('rest');
   function setRest(show) { if (restEl) restEl.hidden = !show; }
@@ -289,7 +307,7 @@
       return;
     }
     setRest(true);
-    el.innerHTML = meCard(d, me) + histCard(d, me) + contactCard(d, me);
+    el.innerHTML = meCard(d, me) + histCard(d, me) + contactCard(d, me) + donateCard(d, me);
   }
 
   function load() {
@@ -319,6 +337,20 @@
       TM.store.set('name', v);
       S.email = ''; S.phone = ''; S.gateName = '';
       render();
+    } else if (act === 'donate') {
+      var da = parseInt(String(S.donAmt || '').replace(/[^\d]/g, '') || '0', 10), dme = TM.store.get('name');
+      if (S.sending) return;
+      if (!(da >= 1000)) { TM.toast('후원 금액을 1,000원 이상으로 입력해 주세요.', true); return; }
+      if (!confirm(dme + '님이 ' + won(da) + '을 후원하신 것으로 기록할까요?\n모임통장으로 보내신 뒤에 눌러 주세요.')) return;
+      if (!S.donReq) S.donReq = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+      S.sending = true; b.disabled = true; b.textContent = '기록하는 중…';
+      TM.post('donate', { name: dme, amount: da, reason: S.donReason, reqId: S.donReq }).then(function (r) {
+        if (S.data) { S.data.donations = r.donations; S.data.fund = r.fund; }
+        S.donAmt = ''; S.donReason = ''; S.donReq = null; S.donOpen = false;
+        TM.toast('후원을 기록했어요. 결제 담당이 입금을 확인하면 공개돼요.');
+        render();
+      }).catch(function (err) { TM.toast(err.message, true); b.disabled = false; b.textContent = '송금했어요 · 후원 기록'; })
+        .finally(function () { S.sending = false; });
     } else if (act === 'gate-join') {
       var gn = S.gateName;
       if (!gn || S.sending) return;
@@ -373,7 +405,11 @@
   el.addEventListener('input', function (e) {
     if (e.target.id === 'mine-email') S.email = e.target.value;
     else if (e.target.id === 'mine-phone') S.phone = e.target.value;
+    else if (e.target.id === 'don-amount') { var dd = e.target.value.replace(/[^\d]/g, ''); if (dd !== e.target.value) e.target.value = dd; S.donAmt = dd; }
+    else if (e.target.id === 'don-reason') S.donReason = e.target.value;
   });
+
+  el.addEventListener('toggle', function (e) { if (e.target && e.target.id === 'don-box') S.donOpen = e.target.open; }, true);
 
   render();
   load();

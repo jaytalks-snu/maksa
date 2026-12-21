@@ -153,7 +153,7 @@
       qr.make();
       return qr.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
     } catch (e) {
-      return '<div class="empty">QR을 만들 수 없어요.<br>링크를 복사해서 단톡방에 보내주세요.</div>';
+      return '<div class="empty">QR을 만들 수 없어요.<br>아래 보내기 버튼으로 링크를 보내 주세요.</div>';
     }
   }
 
@@ -261,7 +261,7 @@
     return '<h2 style="margin-top:20px">최근 충전 기록</h2><ul class="list">' + list.map(function (t) {
       return '<li><div class="who">' + esc(t.name) + '<div class="hint" style="margin:0">' + esc(TM.fmtDate(t.date)) + (t.memo ? ' · ' + esc(t.memo) : '') + '</div></div>' +
         '<div class="right"><span class="amt">' + (t.amount > 0 ? '+' : '') + won(t.amount) + '</span>' +
-        '<button class="btn ghost sm" data-act="rm-topup" data-id="' + esc(t.id) + '" aria-label="기록 취소">취소</button></div></li>';
+        (isFundKind(t.kind) ? '<span class="tag">후원금</span>' : '<button class="btn ghost sm" data-act="rm-topup" data-id="' + esc(t.id) + '" aria-label="기록 취소">취소</button>') + '</div></li>';
     }).join('') + '</ul>';
   }
 
@@ -317,6 +317,54 @@
     var lines = lowNames().map(function (r) { return '- ' + r.name + ' (예상 잔액 ' + won(TM.proj(r.b)) + ')'; });
     return '[' + (S.data.group || '막사정산') + '] 모임통장 충전이 필요해요\n' + lines.join('\n') + '\n\n' +
       won(st.topup || 100000) + '씩 충전해 주세요.' + (st.note ? '\n' + st.note : '');
+  }
+
+  // ───────── 후원 ─────────
+  // 결제 담당·관리자: 회원이 기록한 후원의 입금을 확인해요. 확인된 후원금은 그 뒤에 마감하는 식사부터 자동으로 먼저 쓰여요.
+  function isFundKind(k) { return k === '후원' || k === '기금'; }
+  function fundGrantOf(m, name) {
+    var g = 0;
+    (S.data.topups || []).forEach(function (t) { if (isFundKind(t.kind) && t.mealId === m.id && (!name || t.name === name)) g += t.amount; });
+    return g;
+  }
+  // 이 식사에 쓸 수 있는 후원금(이미 이 식사에 들어간 것 포함)과 사람별 몫
+  function fundCoverFor(m, pay, names) {
+    // 이 식사를 시작하기 전에 입금 확인이 끝난 후원만 쓸 수 있어요. 다른 식사가 이미 쓴 금액은 뺍니다. (서버와 같은 계산)
+    var start = Date.parse(m.createdAt || ''), eligible = 0, others = 0;
+    (S.data.donations || []).forEach(function (x) { var at = Date.parse(x.confirmedAt || ''); if (x.status === 'confirmed' && isFinite(at) && isFinite(start) && at <= start) eligible += x.amount; });
+    (S.data.topups || []).forEach(function (t) { if (isFundKind(t.kind) && t.mealId !== m.id) others += t.amount; });
+    var avail = Math.max(0, eligible - others);
+    var cover = Math.max(0, Math.min(avail, pay));
+    return { cover: cover, amounts: cover > 0 ? TM.computeShares(cover, names).amounts : {} };
+  }
+  function fundLine(m) {
+    return m.fundUse > 0 ? '<p class="hint" style="margin:0 0 6px">후원금 <b>' + won(m.fundUse) + '</b>이 먼저 쓰여서, 참석자 잔액에서는 그만큼 덜 빠져요.</p>' : '';
+  }
+
+  function donationCard() {
+    if (!canTopup()) return '';
+    var d = S.data, dons = d.donations || [], fund = d.fund || { donated: 0, used: 0, balance: 0 };
+    var pend = dons.filter(function (x) { return x.status === 'pending'; });
+    var done = dons.filter(function (x) { return x.status === 'confirmed'; });
+    if (!pend.length && !done.length) return '';
+    var h = '<div class="card"><h2>후원 <span class="count">남은 후원금 ' + won(fund.balance) + '</span></h2>';
+    if (pend.length) {
+      h += '<p class="hint" style="margin:0 0 8px">회원이 후원을 기록했어요. 토스에서 입금된 것을 확인한 뒤 눌러 주세요. 확인하면 그 뒤에 시작하는 식사부터 자동으로 먼저 쓰여요.</p><ul class="list">' + pend.map(function (x) {
+        return '<li style="display:block"><div class="stat-line" style="align-items:center"><div class="who">' + esc(x.name) +
+          '<div class="hint" style="margin:0;font-weight:400">' + esc(TM.fmtDate(x.date)) + (x.reason ? ' · ' + esc(x.reason) : '') + '</div></div><span class="amt">' + won(x.amount) + '</span></div>' +
+          '<div class="row-act"><button class="btn sm" data-act="don-ok" data-id="' + esc(x.id) + '">입금 확인</button>' +
+          '<button class="btn ghost sm" data-act="don-no" data-id="' + esc(x.id) + '">거절</button></div></li>';
+      }).join('') + '</ul>';
+    } else {
+      h += '<p class="hint" style="margin:0">입금을 확인할 후원이 없어요. 확인된 후원 ' + won(fund.donated) + ' · 식사에 쓴 금액 ' + won(fund.used) + '. 남은 후원금은 그 뒤에 시작하는 식사부터 자동으로 먼저 쓰여요.</p>';
+    }
+    if (isAdmin() && done.length) {
+      h += '<details class="opt" style="margin-top:12px"><summary>확인된 후원 내역 (' + done.length + '건)</summary><ul class="list">' + done.slice(0, 30).map(function (x) {
+        return '<li><div class="who">' + esc(x.name) + '<div class="hint" style="margin:0;font-weight:400">' + esc(TM.fmtDate(x.date)) + (x.reason ? ' · ' + esc(x.reason) : '') + '</div></div>' +
+          '<div class="right"><span class="amt">' + won(x.amount) + '</span><button class="btn ghost sm" data-act="don-rm" data-id="' + esc(x.id) + '">취소</button></div></li>';
+      }).join('') + '</ul></details>';
+    }
+    return h + '</div>';
   }
 
   // 회원이 신청한 이메일·휴대폰 번호 승인 대기
@@ -379,10 +427,8 @@
       }).join('') + '</ul>' +
       (items.length > 1 ? '<div class="btn-row"><button class="btn ghost" data-act="block-nudge-all">모두에게 한 번에 보내기</button></div>' : '') +
       '<div class="btn-row"><button class="btn" data-act="block-hold">금액만 저장하고 나중에 마감</button></div>' +
-      '<p class="hint" style="margin:6px 0 0">저장하면 이 식사 몫이 예상 잔액에 미리 반영돼요. 이어서 커피 같은 다음 식사를 기록해도 이 몫까지 합쳐서 점검돼요.</p>' +
-      (canTopup() ? '' : '<div class="btn-row"><button class="btn ghost" data-act="block-ask-admin">결제 담당·관리자에게 입금 확인 부탁하기</button></div>') +
-      '<p class="hint" style="margin:6px 0 0">급하지 않으면 커피 등 다음 일정을 먼저 하셔도 돼요. 이 식사는 "기록 중"으로 남아 있고, 충전이 기록된 뒤 홈에서 다시 열어 마감하면 돼요.</p>' +
-      '<p class="hint" style="margin:6px 0 0">충전이 기록되면 같은 화면에서 다시 "금액 확정 · 확인 요청"을 누르세요.</p>';
+      '<p class="hint" style="margin:6px 0 0">다른 곳(커피 등)으로 먼저 가시면 떠나기 전에 꼭 눌러 두세요. 이 몫이 다음 식사 점검에 들어가요. 커피는 남은 분 중 패가 가장 많은 분(같으면 어린 분)이 새 식사로 이어서 기록하고, 충전이 기록되면 각자 마감해요.</p>' +
+      (canTopup() ? '' : '<div class="btn-row"><button class="btn ghost" data-act="block-ask-admin">결제 담당·관리자에게 입금 확인 부탁하기</button></div>');
     if (box.scrollIntoView) box.scrollIntoView({ block: 'center' });
   }
 
@@ -410,6 +456,11 @@
     // 식사를 시작하는 사람이 곧 총무예요. 이 폰에 가입된 내 이름이 있으면 그 이름으로 고정하고, 없으면 먼저 이름을 골라야 해요.
     var me = myMember();
     h += '<p class="hint" style="margin:0 0 8px">' + (isAdmin() ? '관리자로 들어왔어요 · 충전·환급, 명단, 연락처 승인도 할 수 있어요.' : isPayer() ? '결제 담당으로 들어왔어요 · 입금을 확인해 충전을 기록할 수 있어요. 환급과 명단 관리는 관리자가 해요.' : '총무로 들어왔어요 · 충전·환급과 명단 관리는 관리자나 결제 담당이 해요.') + '</p>';
+    var mineUn = me ? unfinished().filter(function (m) { return m.organizer === me; }) : [];
+    if (mineUn.length) {
+      h += '<div class="card"><h2>내가 맡은 마감 전 식사 <span class="count">' + mineUn.length + '</span></h2><ul class="list">' + mineUn.map(mealRow).join('') + '</ul>' +
+        '<p class="hint">눌러서 열면 참석자와 금액을 고치고 마감할 수 있어요. 확인 요청이 나간 식사는 "다시 열기"로 고쳐요.</p></div>';
+    }
     h += '<div class="card"><h2>식사 기록하기</h2>' +
       '<label class="field" for="nm-date">날짜</label><input type="date" id="nm-date" value="' + esc(nm.date) + '">' +
       (me
@@ -421,11 +472,12 @@
       '<div class="btn-row"><button class="btn ball" data-act="create">식사 기록 시작</button></div></div>';
 
     h += lateCard();
-    var un = unfinished();
+    var un = unfinished().filter(function (m) { return mineUn.indexOf(m) < 0; });
     if (un.length) {
-      h += '<div class="card"><h2>진행 중인 식사 <span class="count">' + un.length + '</span></h2><ul class="list">' + un.map(mealRow).join('') + '</ul></div>';
+      h += '<div class="card"><h2>' + (mineUn.length ? '다른 분이 맡은 진행 중인 식사' : '진행 중인 식사') + ' <span class="count">' + un.length + '</span></h2><ul class="list">' + un.map(mealRow).join('') + '</ul></div>';
     }
     h += contactRequestsCard();
+    h += donationCard();
     h += payerDueCard();
     h += riskBanner();
     h += balanceCard();
@@ -521,7 +573,7 @@
           (c.items.length > 8 ? '<li class="hint" style="margin:0;list-style:none">… 외 ' + (c.items.length - 8) + '건</li>' : '') + '</ul>' : '') + '</li>';
     }).join('') + '</ul>';
     h += '<h3 style="margin:16px 0 6px">Toss 모임통장과 맞는지</h3>' +
-      '<p class="hint" style="margin:0 0 8px">앱이 계산한 모임통장 예상 잔액은 <b>' + won(r.expected) + '</b>이에요. (충전 ' + won(r.topSum) + ' − 모임카드로 결제한 금액 ' + won(r.cardOut) + ', 아직 돌려주지 않은 대납과 진행 중인 식사는 제외)</p>' +
+      '<p class="hint" style="margin:0 0 8px">앱이 계산한 모임통장 예상 잔액은 <b>' + won(r.expected) + '</b>이에요. (충전 ' + won(r.topSum) + (r.donSum ? ' + 후원 ' + won(r.donSum) : '') + ' − 모임카드로 결제한 금액 ' + won(r.cardOut) + ', 아직 돌려주지 않은 대납과 진행 중인 식사는 제외)</p>' +
       '<label class="field" for="audit-toss">Toss 모임통장의 지금 잔액 (원)</label><input type="text" id="audit-toss" inputmode="numeric" placeholder="예: 1,250,000" value="' + esc(fmtN(A.toss)) + '">' +
       '<label class="field" for="audit-memo">메모 (선택)</label><input type="text" id="audit-memo" maxlength="100" placeholder="예: 이자 120원 포함" value="' + esc(A.memo || '') + '">' +
       '<div class="btn-row"><button class="btn" data-act="audit-save">' + (A.busy ? '저장하는 중…' : '점검 결과 저장') + '</button>' +
@@ -656,16 +708,16 @@
   }
 
   function viewOpen(m) {
-    var url = checkinUrl(m);
     var h = backLink();
 
     var orgNames = attNames(m); if (m.organizer && orgNames.indexOf(m.organizer) < 0) orgNames = orgNames.concat([m.organizer]);
+    var orgSel = '<label class="field" for="org-sel">' + (m.organizer ? '새 총무' : '총무 선택') + '</label><select id="org-sel">' + (m.organizer ? '' : '<option value="">총무 선택</option>') +
+      orgNames.map(function (n) { return '<option value="' + esc(n) + '"' + (n === m.organizer ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select>';
     h += '<div class="card"><h2>총무 <span class="count">' + (m.organizer ? esc(m.organizer) : '미정') + '</span></h2>' +
-      '<p class="hint" style="margin:0 0 8px">이 식사의 정산을 마감할 때까지 책임지는 사람이에요. 함께 드신 분 중에서 그날 가장 많이 진 사람(같으면 나이 어린 사람)이 맡아요.' +
+      '<p class="hint" style="margin:0">이 식사를 마감할 때까지 책임져요.' +
       (m.hold ? '<br><b>⏸ 충전 대기 중</b> · 금액은 저장돼 있어요. 충전이 기록되면 다시 마감해 주세요.' : '') + '</p>' +
-      '<label class="field" for="org-sel">총무 넘기기</label><select id="org-sel">' + (m.organizer ? '' : '<option value="">총무 선택</option>') +
-      orgNames.map(function (n) { return '<option value="' + esc(n) + '"' + (n === m.organizer ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') +
-      '</select></div>';
+      (m.organizer ? '<details class="opt" style="margin-top:8px"><summary>총무 바꾸기</summary>' + orgSel + '</details>' : orgSel) +
+      '</div>';
     h += attBox(m);
 
     var req = !!(S.data.settings || {}).receiptRequired;
@@ -692,22 +744,18 @@
       '<div id="block-box"></div>' +
       '<div class="btn-row"><button class="btn" id="close-btn" data-act="close" disabled>금액 확정 · 확인 요청</button></div>' +
       '<p class="hint">체크한 사람끼리 똑같이 나눠요. 참석자에게 확인 요청이 가고, 이의가 없으면 대기시간이 지난 뒤 각자 모임통장 잔액에서 차감돼요.</p></div>';
-    h += '<details class="opt" style="margin-top:12px"><summary>QR로도 체크인 받기 (선택)</summary>' +
-      '<p class="hint" style="margin:6px 0 8px">보통은 위에서 총무가 직접 고르면 돼요. 늦게 합류한 분이 스스로 체크인하게 하고 싶을 때만 쓰세요. 자리에 없는 분이 링크로 체크인하지 않도록 단톡방에는 올리지 마세요.</p>' +
-      '<div class="center"><div class="qr-box">' + qrSvg(url) + '</div><p class="url-line">' + esc(url) + '</p>' +
-      '<div class="btn-row" style="justify-content:center"><button class="btn ghost sm" data-act="copy-link">링크 복사</button></div></div></details>';
     return h;
   }
 
   function viewClosed(m) {
     var h = backLink();
     h += '<div class="card"><h2>확정 대기 중 <span class="count">총 ' + won(m.total) + ' · ' + m.count + '명</span></h2>' +
-      approvalSummary(m) + amountInfo(m) +
+      approvalSummary(m) + amountInfo(m) + fundLine(m) +
       '<p class="hint" style="margin:0 0 6px">인당 ' + TM.mealPerText(m) + ' · 응답이 없으면 <b id="cd" data-t="' +
       esc(m.autoConfirmAt) + '">' + esc(TM.timeLeft(m.autoConfirmAt)) + '</b> 뒤 자동 확정</p>' + approvalList(m) +
       (waitingNames(m).length ? '<div class="btn-row"><button class="btn" data-act="copy-waiting">아직 안 한 분께 문구 보내기</button></div>' : '') +
       '<div class="btn-row"><button class="btn ghost" data-act="copy-msg">단톡방에 문구 보내기</button></div>' +
-      '<div class="btn-row"><button class="btn ghost" data-act="reopen">금액 고치기 (다시 열기)</button></div>' +
+      '<div class="btn-row"><button class="btn ghost" data-act="reopen">참석자·금액 고치기 (다시 열기)</button></div>' +
       '<div class="btn-row"><button class="btn danger" data-act="cancel">이 식사 취소</button></div></div>';
     return h;
   }
@@ -716,7 +764,7 @@
     var h = backLink();
     h += '<div class="banner bad"><b>이의가 접수됐어요.</b> 내용을 확인하고 금액이나 참석자를 고친 뒤 다시 마감하세요.</div>';
     h += '<div class="card"><h2>이의 현황 <span class="count">총 ' + won(m.total) + ' · ' + m.count + '명</span></h2>' + amountInfo(m) + approvalList(m) +
-      '<div class="btn-row"><button class="btn" data-act="reopen">고치려고 다시 열기</button></div>' +
+      '<div class="btn-row"><button class="btn" data-act="reopen">참석자·금액 고치기 (다시 열기)</button></div>' +
       '<div class="btn-row"><button class="btn danger" data-act="cancel">이 식사 취소</button></div></div>';
     return h;
   }
@@ -735,7 +783,7 @@
     var how = m.confirmedBy === 'auto' ? '이의 없이 기한이 지나 자동 확정' : '전원 확인으로 확정';
     h += '<div class="banner ok"><b>✓ 확정됐어요.</b> ' + how + '</div>';
     h += '<div class="card"><h2>' + esc(TM.fmtDate(m.date)) + (m.place ? ' · ' + esc(m.place) : '') + '</h2>' +
-      amountInfo(m) + '<p class="hint" style="margin:0 0 6px">총 ' + won(m.total) + ' · ' + m.count + '명 · 인당 ' + TM.mealPerText(m) + ' · 각자 잔액에서 차감됐어요</p>' + approvalList(m) +
+      amountInfo(m) + fundLine(m) + '<p class="hint" style="margin:0 0 6px">총 ' + won(m.total) + ' · ' + m.count + '명 · 인당 ' + TM.mealPerText(m) + ' · 각자 잔액에서 차감됐어요</p>' + approvalList(m) +
       '<div class="btn-row"><button class="btn ghost" data-act="reopen">잘못됐어요 (다시 열기)</button></div>' +
       '<div class="btn-row"><button class="btn danger" data-act="cancel">기록 취소</button></div></div>';
     return h;
@@ -819,14 +867,16 @@
       return;
     }
     var r = TM.computeShares(pay, names);
+    var pcv = fundCoverFor(m, pay, names), pr = pcv.cover > 0 ? TM.computeShares(pay - pcv.cover, names) : r;
+    var fundNote = pcv.cover > 0 ? '<div class="hint" style="margin:4px 0 0">후원금 <b>' + won(pcv.cover) + '</b>을 먼저 써요. 원래 인당 ' + TM.perPersonText(r) + (pay - pcv.cover === 0 ? ' → 후원금으로 모두 충당돼요.' : '') + '</div>' : '';
     if (fromBal) {
-      pv.innerHTML = esc(treater) + '님이 ' + won(treat) + ' 쏨 (잔액에서 차감)' + (pay > 0 ? ' → 나눌 금액 ' + won(pay) + ' · 인당 <b>' + TM.perPersonText(r) + '</b>' : '') +
+      pv.innerHTML = esc(treater) + '님이 ' + won(treat) + ' 쏨 (잔액에서 차감)' + (pay > 0 ? ' → 나눌 금액 ' + won(pay) + ' · 인당 <b>' + TM.perPersonText(pr) + '</b>' : '') + fundNote +
         '<div class="hint" style="margin:4px 0 0">' + esc(treater) + '님은 쏜 금액 + 자기 몫 <b>' + won(r.amounts[treater] + treat) + '</b>이 차감돼요.</div>';
       btn.disabled = false;
       return;
     }
-    pv.innerHTML = (treat > 0 ? esc(treater) + '님이 ' + won(treat) + ' 쏨 → 나눌 금액 ' + won(pay) + '<br>' : '') + names.length + '명 · 인당 <b>' + TM.perPersonText(r) + '</b>' +
-      (r.remainder > 0 ? '<div class="hint" style="margin:4px 0 0">나눠떨어지지 않는 ' + r.remainder + '원은 먼저 체크인한 ' + r.remainder + '명이 1원씩 더 내요.</div>' : '');
+    pv.innerHTML = (treat > 0 ? esc(treater) + '님이 ' + won(treat) + ' 쏨 → 나눌 금액 ' + won(pay) + '<br>' : '') + names.length + '명 · 인당 <b>' + TM.perPersonText(pr) + '</b>' + fundNote +
+      (pr.remainder > 0 ? '<div class="hint" style="margin:4px 0 0">나눠떨어지지 않는 ' + pr.remainder + '원은 먼저 체크인한 ' + pr.remainder + '명이 1원씩 더 내요.</div>' : '');
     btn.disabled = false;
   }
 
@@ -938,9 +988,6 @@
         break;
       }
 
-      case 'copy-link':
-        TM.copy(checkinUrl(m)).then(function () { TM.toast('링크를 복사했어요.'); }, function () { TM.toast('복사하지 못했어요.', true); });
-        break;
       case 'copy-waiting':
         shareOrCopy(waitingText(m), '문구를 복사했어요. 단톡방에 붙여 넣으세요.');
         break;
@@ -998,7 +1045,11 @@
         if (fromBal) r.amounts[treater] += treat; // 쏜 사람은 자기 몫 + 쏜 금액
         var bal = balForMeal(m);
         var st0 = S.data.settings || {};
-        var sf = TM.shortfalls(r.amounts, bal, st0);
+        // 남은 후원금이 있으면 먼저 쓰고, 그만큼 참석자 몫에서 덜어내요. (다시 마감하는 식사는 예전에 들어간 후원금을 빼고 계산)
+        var cv = fundCoverFor(m, pay, names), netAmts = {};
+        names.forEach(function (nm) { netAmts[nm] = r.amounts[nm] - (cv.amounts[nm] || 0); var g0 = fundGrantOf(m, nm); if (g0 && bal[nm]) { bal[nm].projected = TM.proj(bal[nm]) - g0; } });
+        var rn = cv.cover > 0 ? TM.computeShares(pay - cv.cover, names) : r;
+        var sf = TM.shortfalls(netAmts, bal, st0);
         var short = sf.hard.concat(sf.soft);
         var reasonText = function (x) {
           return '· ' + x.name + ' (예상 잔액 ' + won(x.proj) + ', 이번 ' + won(x.amount) + (x.reason === 'limit' ? ' → 마이너스 한도 ' + won(st0.negLimit || 0) + ' 초과' : x.reason === 'overdue' ? ' → 마이너스 ' + x.negDays + '일째, 충전 기한 지남' : '') + ')';
@@ -1008,7 +1059,7 @@
           : pay === 0
           ? '영수증 ' + won(total) + ' 전액을 ' + treater + '님이 쐈어요.\n아무도 차감되지 않고 바로 확정돼요. 기록할까요?'
           : (treat > 0 ? '영수증 ' + won(total) + ' 중 ' + treater + '님이 ' + won(treat) + ' 쏨\n나눌 금액 ' + won(pay) : '총 ' + won(total)) +
-            ' · ' + names.length + '명\n인당 ' + TM.perPersonText(r) + '\n\n마감하고 확인 요청을 보낼까요?';
+            ' · ' + names.length + '명\n' + (cv.cover > 0 ? '후원금 ' + won(cv.cover) + '을 먼저 써요\n' : '') + '인당 ' + TM.perPersonText(rn) + '\n\n마감하고 확인 요청을 보낼까요?';
         var holding = sf.hard.length > 0 && UI.holdNext;
         if (sf.hard.length && !holding) {
           showBlock(sf.hard, reasonText);
@@ -1047,9 +1098,10 @@
       }
 
       case 'reopen':
+        var doneN = m.checkins.filter(function (c) { return c.approval === 'approved' || c.approval === 'auto'; }).length;
         if (!confirm(m.status === 'confirmed'
-          ? '확정된 기록을 다시 열면 모두 다시 확인해야 해요. 다시 열까요?'
-          : '다시 열면 지금까지의 확인이 모두 초기화돼요. 다시 열까요?')) return;
+          ? '확정된 기록을 다시 열면 참석자 ' + m.checkins.length + '명이 모두 다시 확인해야 해요. 다시 열까요?'
+          : '다시 열면 이미 확인한 ' + doneN + '명의 확인도 모두 지워져서, 참석자 ' + m.checkins.length + '명이 다시 확인해야 해요. 다시 열까요?')) return;
         run(pinPost('reopenMeal', { mealId: m.id }), '다시 열었어요.');
         break;
       case 'cancel':
@@ -1167,6 +1219,17 @@
         });
         break;
       }
+      case 'don-ok':
+        run(pinPost('confirmDonation', { id: b.getAttribute('data-id'), by: isPayer() ? (TM.store.get('name') || '') : '' }), '입금을 확인했어요. 후원금이 다음에 시작하는 식사부터 쓰여요.', { label: '확인 중…' });
+        break;
+      case 'don-no':
+        if (!confirm('입금이 확인되지 않은 신청으로 보고 거절할까요?')) return;
+        run(pinPost('rejectDonation', { id: b.getAttribute('data-id'), by: isPayer() ? (TM.store.get('name') || '') : '' }), '신청을 거절했어요.');
+        break;
+      case 'don-rm':
+        if (!confirm('이 후원 기록을 취소할까요? 후원금에서도 빠져요.')) return;
+        run(pinPost('removeDonation', { id: b.getAttribute('data-id') }), '후원 기록을 취소했어요.');
+        break;
       case 'rm-topup':
         if (!confirm('이 충전 기록을 취소할까요?')) return;
         run(pinPost('removeTopup', { id: b.getAttribute('data-id') }), '기록을 취소했어요.');

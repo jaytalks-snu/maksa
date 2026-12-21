@@ -17,7 +17,7 @@
     });
   }
 
-  function computeStats(meals, period) {
+  function computeStats(meals, period, donations) {
     var done = (meals || []).filter(function (m) { return m.status === 'confirmed' && inPeriod(m.date, period); });
     var att = {}, treat = {}, org = {}, card = {};
     var total = 0, heads = 0;
@@ -36,8 +36,22 @@
         c.times += 1; c.sum += used;
       }
     });
+    // 후원: 결제 담당이 입금을 확인한 것만 세요. '베푼 사람'은 쏜 금액과 후원을 합친 순위예요.
+    var dons = (donations || []).filter(function (x) { return x.status === 'confirmed' && inPeriod(x.date, period); });
+    var don = {}, give = {}, donTotal = 0;
+    dons.forEach(function (x) {
+      var a = Number(x.amount) || 0; donTotal += a;
+      var r = don[x.name] || (don[x.name] = { name: x.name, times: 0, sum: 0 });
+      r.times += 1; r.sum += a;
+    });
+    Object.keys(treat).forEach(function (k) { give[k] = { name: k, treat: treat[k].sum, don: 0 }; });
+    Object.keys(don).forEach(function (k) { (give[k] = give[k] || { name: k, treat: 0, don: 0 }).don = don[k].sum; });
     var n = done.length;
     return {
+      donTotal: donTotal,
+      donList: dons.slice().sort(function (a, b) { var ka = a.date + '|' + (a.confirmedAt || ''), kb = b.date + '|' + (b.confirmedAt || ''); return ka < kb ? 1 : ka > kb ? -1 : 0; }),
+      don: ranked(Object.keys(don).map(function (k) { return don[k]; }), function (r) { return r.sum; }),
+      give: ranked(Object.keys(give).map(function (k) { var g = give[k]; g.sum = g.treat + g.don; return g; }), function (r) { return r.sum; }),
       mealCount: n,
       total: total,
       avgHeads: n ? Math.round(heads / n * 10) / 10 : 0,
@@ -50,8 +64,13 @@
   }
 
   // 월·연도 선택지 (예: 2026, 2026-12)
-  function periods(meals) {
+  function periods(meals, donations) {
     var set = {};
+    (donations || []).forEach(function (x) {
+      if (x.status !== 'confirmed') return;
+      set[String(x.date).slice(0, 4)] = true;
+      set[String(x.date).slice(0, 7)] = true;
+    });
     (meals || []).forEach(function (m) {
       if (m.status !== 'confirmed') return;
       set[String(m.date).slice(0, 4)] = true;
@@ -92,42 +111,59 @@
 
   function render() {
     var d = S.data;
-    var ps = periods(d.meals);
+    var ps = periods(d.meals, d.donations);
     if (S.period !== 'all' && ps.indexOf(S.period) < 0) S.period = 'all';
-    var st = computeStats(d.meals, S.period);
+    var st = computeStats(d.meals, S.period, d.donations);
     var h = '<div class="card"><div class="seg"><select id="period" aria-label="기간">' +
       '<option value="all"' + (S.period === 'all' ? ' selected' : '') + '>전체 기간</option>' +
       ps.map(function (p) { return '<option value="' + p + '"' + (S.period === p ? ' selected' : '') + '>' + periodLabel(p) + '</option>'; }).join('') +
       '</select></div>';
-    if (!st.mealCount) {
+    if (!st.mealCount && !st.donList.length) {
       h += '<div class="empty">아직 확정된 식사가 없어요.</div></div>';
       h += '<p class="footer-links"><a href="' + esc(TM.pageUrl('ledger.html')) + '">식사 장부</a><a href="' + esc(TM.pageUrl('index.html')) + '">처음으로</a></p>';
       app.innerHTML = h;
       return;
     }
-    h += '<div class="stat-grid" style="margin-top:12px">' +
+    if (!st.mealCount) h += '<div class="empty" style="margin-top:8px">이 기간에는 확정된 식사가 없어요.</div></div>';
+    else h += '<div class="stat-grid" style="margin-top:12px">' +
       '<div><b>' + st.mealCount + '번</b><small>함께한 식사</small></div>' +
       '<div><b>' + won(st.total) + '</b><small>영수증 합계</small></div>' +
       '<div><b>' + st.avgHeads + '명</b><small>식사당 평균 인원</small></div>' +
       '<div><b>' + won(st.perHead) + '</b><small>1인 1회 평균</small></div></div></div>';
 
-    h += board('🎾 참석왕', st.att,
+    if (st.mealCount) h += board('🎾 참석왕', st.att,
       function (r) { return r.v + '회'; },
       function (r) { return '전체 식사의 ' + r.pct + '%'; },
       function (r) { return r.v; }, '아직 참석 기록이 없어요.');
-    h += board('🎁 쏜 금액 순위', st.treat,
+    if (st.mealCount) h += board('🎁 쏜 금액 순위', st.treat,
       function (r) { return won(r.sum); },
       function (r) { return r.times + '번 쐈어요'; },
       function (r) { return r.sum; }, '아직 쏜 사람이 없어요. 첫 번째로 쏴 보세요!');
-    h += board('🎽 총무 순위 <span class="count">가장 많이 진 사람</span>', st.org,
+    if (st.mealCount) h += board('🎽 총무 순위 <span class="count">가장 많이 진 사람</span>', st.org,
       function (r) { return r.v + '회'; },
       null,
       function (r) { return r.v; }, '아직 총무가 기록된 식사가 없어요.');
-    if ((d.settings || {}).cards && d.settings.cards.length || st.card.length) {
+    if (st.mealCount && ((d.settings || {}).cards && d.settings.cards.length || st.card.length)) {
       h += board('💳 결제 카드', st.card,
         function (r) { return r.times + '회'; },
         function (r) { return '결제 ' + won(r.sum); },
         function (r) { return r.times; }, '아직 카드 기록이 없어요.');
+    }
+    if (st.give.length) h += board('🤝 베푼 사람 <span class="count">쏜 금액 + 후원</span>', st.give,
+      function (r) { return won(r.sum); },
+      function (r) { return [r.treat ? '쏜 금액 ' + won(r.treat) : '', r.don ? '후원 ' + won(r.don) : ''].filter(Boolean).join(' · '); },
+      function (r) { return r.sum; }, '');
+    if (st.don.length) h += board('💝 후원 순위', st.don,
+      function (r) { return won(r.sum); },
+      function (r) { return r.times + '번 후원했어요'; },
+      function (r) { return r.sum; }, '');
+    if (st.donList.length) {
+      h += '<div class="card"><h2>후원 내역 <span class="count">모두 ' + won(st.donTotal) + '</span></h2><ul class="list">' + st.donList.slice(0, 30).map(function (x) {
+        return '<li style="display:block"><div class="stat-line"><div class="who">' + esc(x.name) + (x.name === S.me ? ' (나)' : '') + '</div><div class="amt">' + won(x.amount) + '</div></div>' +
+          '<div class="stat-line"><span class="meta">' + esc(TM.fmtDate(x.date)) + (x.reason ? ' · ' + esc(x.reason) : '') + '</span></div></li>';
+      }).join('') + '</ul>' + (st.donList.length > 30 ? '<p class="hint">최근 30건만 보여요.</p>' : '') + '</div>';
+    } else if (!st.don.length) {
+      h += '<div class="card"><h2>💝 후원</h2><div class="empty">아직 후원이 없어요. 홈의 "후원하기"에서 기록할 수 있어요.</div></div>';
     }
     h += '<p class="hint center">확정된 식사만 센 순위예요. 충전금이나 잔액 순위는 따로 보여주지 않아요.</p>';
     h += '<p class="footer-links"><a href="' + esc(TM.pageUrl('ledger.html')) + '">식사 장부</a><a href="' + esc(TM.pageUrl('index.html')) + '">처음으로</a></p>';

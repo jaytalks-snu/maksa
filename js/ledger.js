@@ -149,7 +149,7 @@
     if (done.length) {
       h += '<div class="card"><h2>식사 내역 <span class="count">' + done.length + '</span></h2>' + done.map(function (m) {
         return '<details class="meal"><summary><div><div class="t">' + esc(TM.fmtDate(m.date)) + (m.place ? ' · ' + esc(m.place) : '') +
-          '</div><div class="s">' + (m.organizer ? '총무 ' + esc(m.organizer) + ' · ' : '') + (m.card ? '카드 ' + esc(m.card) + ' · ' : '') + (m.payer ? '대납 ' + esc(m.payer) + (m.payerDone ? ' ✓' : ' (정산 전)') + ' · ' : '') + m.count + '명 · ' + (m.treatAll ? esc(m.treater) + '님이 쐈어요' : '인당 ' + TM.mealPerText(m) + (m.treat > 0 ? ' · ' + esc(m.treater) + '님 ' + won(m.treat) + ' 쏨' + (m.treatFrom === 'balance' ? '(잔액)' : '') : '')) + '</div></div>' +
+          '</div><div class="s">' + (m.organizer ? '총무 ' + esc(m.organizer) + ' · ' : '') + (m.card ? '카드 ' + esc(m.card) + ' · ' : '') + (m.payer ? '대납 ' + esc(m.payer) + (m.payerDone ? ' ✓' : ' (정산 전)') + ' · ' : '') + m.count + '명 · ' + (m.treatAll ? esc(m.treater) + '님이 쐈어요' : '인당 ' + TM.mealPerText(m) + (m.treat > 0 ? ' · ' + esc(m.treater) + '님 ' + won(m.treat) + ' 쏨' + (m.treatFrom === 'balance' ? '(잔액)' : '') : '')) + (m.fundUse > 0 ? ' · 후원금 ' + won(m.fundUse) + ' 사용' : '') + '</div></div>' +
           '<div class="amt" style="font-weight:800">' + (m.treatAll ? '🎉 쏨' : won((m.pay !== undefined ? m.pay : m.total) + (m.treatFrom === 'balance' ? (m.treat || 0) : 0))) + '</div></summary>' +
           (TM.treatLine(m) || m.hasReceipt ? '<p class="hint" style="margin:8px 0 4px">' + (TM.treatLine(m) ? TM.treatLine(m) + ' · ' : '') + (m.hasReceipt ? '<a href="#" data-receipt="' + esc(m.id) + '">영수증 보기</a>' : '') + '</p>' : '') + '<ul class="list">' +
           m.checkins.map(function (c) {

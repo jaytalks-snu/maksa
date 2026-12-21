@@ -51,7 +51,7 @@
     return '<div class="card"><h2>이번 식사 <span class="count">총 ' + won(m.total) + ' · ' + m.count + '명</span></h2>' +
       (m.organizer ? '<p class="hint" style="margin:0 0 6px">총무 ' + esc(m.organizer) + '</p>' : '') +
       (TM.treatLine(m) ? '<p class="hint" style="margin:0 0 6px">' + TM.treatLine(m) + '</p>' : '') +
-      '<p class="hint" style="margin:0 0 6px">' + (m.pay > 0 ? '인당 ' + TM.mealPerText(m) : '나눌 금액 없음') + (m.hasReceipt ? ' · <a href="#" data-act="show-receipt">영수증 보기</a>' : '') + '</p>' + listHtml(m) + '</div>';
+      '<p class="hint" style="margin:0 0 6px">' + (m.pay > 0 ? '인당 ' + TM.mealPerText(m) : '나눌 금액 없음') + (m.hasReceipt ? ' · <a href="#" data-act="show-receipt">영수증 보기</a>' : '') + '</p>' + (m.fundUse > 0 ? '<p class="hint" style="margin:0 0 6px">후원금 ' + won(m.fundUse) + '이 먼저 쓰여서, 내 잔액에서는 그만큼 덜 빠져요.</p>' : '') + listHtml(m) + '</div>';
   }
 
   function identifyCard(m) {
