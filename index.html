@@ -4,13 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex">
-  <title>막사정산</title>
+  <title>식사 정산</title>
   <link rel="stylesheet" href="css/style.css">
   <link rel="manifest" href="manifest.webmanifest">
   <meta name="theme-color" content="#1f4d3a">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="막사정산">
+  <meta name="apple-mobile-web-app-title" content="식사정산">
   <meta name="apple-mobile-web-app-status-bar-style" content="black">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="icon" type="image/png" href="icons/icon-192.png">
@@ -19,14 +19,17 @@
   <header class="top">
     <div class="wrap">
       <div class="eyebrow"><span class="ball"></span>테니스 모임</div>
-      <h1>막사정산</h1>
-      <div class="sub">식사 내 몫을 확인하고, 이의가 있으면 알려요</div>
+      <h1>식사 정산</h1>
+      <div class="sub">QR로 체크인하고, 금액을 확인·승인해요</div>
     </div>
   </header>
   <main class="wrap">
-    <div id="install"></div>
     <div id="mine"></div>
-    <div id="rest">
+    <div class="card">
+      <h2>총무</h2>
+      <p class="hint" style="margin:0 0 12px">식사를 시작하고 QR을 띄워요. 총액을 입력하면 승인 요청이 나가요.</p>
+      <a class="btn" style="display:block;text-align:center;text-decoration:none" href="organizer.html">총무 페이지</a>
+    </div>
     <div class="card">
       <h2>모두</h2>
       <p class="hint" style="margin:0 0 12px">누가 얼마 썼는지, 지난 식사 내역을 볼 수 있어요.</p>
@@ -37,8 +40,7 @@
       <p class="hint" style="margin:0 0 12px">누가 가장 자주 나왔는지, 누가 많이 쐈는지 순위를 볼 수 있어요.</p>
       <a class="btn ghost" style="display:block;text-align:center;text-decoration:none" href="stats.html">🏆 통계 보기</a>
     </div>
-    <p class="hint center">식사가 끝나면 앱의 '확인할 식사가 있어요'에서 내 몫을 확인해 주세요. 이의가 없으면 그대로 확정돼요.</p>
-    </div>
+    <p class="hint center">식사 체크인은 총무가 보여주는 QR로 들어오세요.</p>
   </main>
   <script src="config.js"></script>
   <script src="js/common.js"></script>
