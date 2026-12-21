@@ -160,7 +160,7 @@
     if (st.donList.length) {
       h += '<div class="card"><h2>후원 내역 <span class="count">모두 ' + won(st.donTotal) + '</span></h2><ul class="list">' + st.donList.slice(0, 30).map(function (x) {
         return '<li style="display:block"><div class="stat-line"><div class="who">' + esc(x.name) + (x.name === S.me ? ' (나)' : '') + '</div><div class="amt">' + won(x.amount) + '</div></div>' +
-          '<div class="stat-line"><span class="meta">' + esc(TM.fmtDate(x.date)) + (x.reason ? ' · ' + esc(x.reason) : '') + '</span></div></li>';
+          '<div class="stat-line"><span class="meta">' + (x.thanks ? esc(x.thanks) + '님께 고마워요 · ' : '') + esc(TM.fmtDate(x.date)) + (x.reason ? ' · ' + esc(x.reason) : '') + '</span></div></li>';
       }).join('') + '</ul>' + (st.donList.length > 30 ? '<p class="hint">최근 30건만 보여요.</p>' : '') + '</div>';
     } else if (!st.don.length) {
       h += '<div class="card"><h2>💝 후원</h2><div class="empty">아직 후원이 없어요. 홈의 "후원하기"에서 기록할 수 있어요.</div></div>';

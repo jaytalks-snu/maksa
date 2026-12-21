@@ -534,7 +534,7 @@
     var d = S.data, nm = UI.newMeal, h = '';
     // 식사를 시작하는 사람이 곧 총무예요. 이 폰에 가입된 내 이름이 있으면 그 이름으로 고정하고, 없으면 먼저 이름을 골라야 해요.
     var me = myMember();
-    h += '<p class="hint" style="margin:0 0 8px">' + (isAdmin() ? '관리자로 들어왔어요' : isPayer() ? '결제 담당으로 들어왔어요 · 입금 확인을 할 수 있어요' : '총무로 들어왔어요') + '</p>';
+    h += '<p class="hint" style="margin:0 0 8px">' + (isAdmin() ? '관리자로 들어왔어요 · 충전·환급, 명단, 연락처 승인도 할 수 있어요.' : isPayer() ? '결제 담당으로 들어왔어요 · 입금을 확인해 충전을 기록할 수 있어요. 환급과 명단 관리는 관리자가 해요.' : '총무로 들어왔어요 · 충전·환급과 명단 관리는 관리자나 결제 담당이 해요.') + '</p>';
     h += todoStrip();
     var all = unfinished();
     var mineUn = me ? all.filter(function (m) { return m.organizer === me; }) : [];
@@ -572,11 +572,12 @@
     var others = all.filter(function (m) { return mineUn.indexOf(m) < 0; });
     if (isAdmin() && others.length && me) h += '<details class="opt fold"><summary>다른 분이 맡은 진행 중인 식사 ' + others.length + '건</summary><ul class="list">' + others.map(mealRow).join('') + '</ul></details>';
 
-    if (isAdmin()) {
+    {
     var mailOn = d.hasEmail || {};
     var phones = {};
     (S.contacts || []).forEach(function (c) { if (c.phone) phones[c.name] = c.phone; });
     var notReg = S.contacts ? S.contacts.filter(function (c) { return c.state !== 'ok'; }).map(function (c) { return c.name; }) : [];
+    h += '<details class="opt fold" id="roster-box"' + ((UI.rosterOpen || (isAdmin() && !d.members.length)) ? ' open' : '') + '><summary>명단 · 연락처 ' + d.members.length + '명</summary>';
     h += '<div class="card"><h2>명단 <span class="count">' + d.members.length + '명</span></h2>' +
       (S.contacts ? '<p class="hint" style="margin:0 0 8px">연락처 등록 ' + (S.contacts.length - notReg.length) + '/' + S.contacts.length + '명' +
         (notReg.length ? ' · 아직: ' + notReg.map(esc).join(', ') : ' ✓') + '</p>' : '') +
@@ -600,6 +601,7 @@
       contactManage() +
       '<p class="hint">이메일을 넣어 두면 잔액이 기준 이하가 될 때 그 사람에게 충전 안내 메일이 가요. 이미 있는 이름에 이메일을 넣으려면 같은 이름으로 다시 추가하세요. ✉ 표시를 누르면 테스트 메일을 보내요. 명단에서 빼도 지난 기록은 그대로 남아요.</p>' : '<p class="hint" style="margin:8px 0 0">명단 추가·수정과 연락처 관리는 관리자가 해요. 명단에 없는 사람이 있으면 관리자에게 알려 주세요.</p>') + '</div>';
 
+    h += '</details>';
     }
     h += '<p class="footer-links"><a href="' + esc(TM.pageUrl('ledger.html')) + '">장부 보기</a></p>';
     return h;
@@ -1503,7 +1505,7 @@
     }
   });
 
-  app.addEventListener('toggle', function (e) { if (e.target && e.target.id === 'bal-box') UI.balOpen = e.target.open; }, true);
+  app.addEventListener('toggle', function (e) { if (e.target && e.target.id === 'bal-box') UI.balOpen = e.target.open; if (e.target && e.target.id === 'roster-box') UI.rosterOpen = e.target.open; }, true);
 
   app.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' && e.target.id === 'pin') {
