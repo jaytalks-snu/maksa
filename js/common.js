@@ -138,6 +138,15 @@
     return Number(balance) < Number(at);
   };
 
+  // 아직 충전도 식사도 한 번도 없는 회원(명단에만 있는 분)
+  TM.isNew = function (b) {
+    return !b || (!Number(b.topup) && !Number(b.used) && !Number(b.pending) && !Number(b.balance));
+  };
+  // 충전 경고 대상인지: 시작 전 회원은 제외하고, 나머지는 예상 잔액이 기준 미만이면 해당
+  TM.lowFor = function (b, settings) {
+    return !TM.isNew(b) && TM.isLow(TM.proj(b), settings);
+  };
+
   // 승인 대기분까지 뺀 예상 잔액
   TM.proj = function (b) {
     return b ? (b.projected !== undefined ? b.projected : b.balance) : 0;

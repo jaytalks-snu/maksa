@@ -70,18 +70,19 @@
     var total = rows.reduce(function (sum, n) { return sum + bal[n].balance; }, 0);
     var me = S.me && bal[S.me] ? bal[S.me] : null;
     var h = '<div class="card"><h2>모임통장 잔액 <span class="count">합계 ' + won(total) + '</span></h2>';
-    if (me && TM.isLow(TM.proj(me), st)) {
+    if (me && TM.lowFor(me, st)) {
       h += '<div class="banner bad">내 잔액이 ' + (TM.proj(me) < 0 ? '마이너스예요.' : '얼마 안 남았어요.') + '  <b>' + won(st.topup || 100000) + '</b>을 충전해 주세요.' + (st.note ? '<br>' + esc(st.note) : '') + '</div>';
     }
-    var lowCount = rows.filter(function (n) { return d.members.indexOf(n) >= 0 && TM.isLow(TM.proj(bal[n]), st); }).length;
+    var lowCount = rows.filter(function (n) { return d.members.indexOf(n) >= 0 && TM.lowFor(bal[n], st); }).length;
     h += '<label class="check" style="display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:14px"><input type="checkbox" id="only-low"' + (S.onlyLow ? ' checked' : '') + ' style="width:auto;margin:0"> 충전이 필요한 사람만 보기 (' + lowCount + '명)</label>';
-    if (S.onlyLow) rows = rows.filter(function (n) { return d.members.indexOf(n) >= 0 && TM.isLow(TM.proj(bal[n]), st); });
+    if (S.onlyLow) rows = rows.filter(function (n) { return d.members.indexOf(n) >= 0 && TM.lowFor(bal[n], st); });
     h += (S.onlyLow && !rows.length ? '<p class="hint" style="margin:0 0 8px">충전이 필요한 사람이 없어요 👍</p>' : '') + '<ul class="list">' + rows.map(function (n) {
       var b = bal[n];
       var active = d.members.indexOf(n) >= 0;
-      var isLow = active && TM.isLow(TM.proj(b), st);
+      var isLow = active && TM.lowFor(b, st);
+      var fresh = active && TM.isNew(b);
       return '<li class="' + (n === S.me ? 'me' : '') + '"><div class="who">' + esc(n) + (n === S.me ? ' (나)' : '') +
-        (active ? '' : '<span class="tag">명단 제외</span>') +
+        (active ? '' : '<span class="tag">명단 제외</span>') + (fresh ? '<span class="tag">아직 시작 안 함</span>' : '') +
         '<div class="hint" style="margin:0;font-weight:400">충전 ' + won(b.topup) + ' · 사용 ' + won(b.used) + '</div></div>' +
         '<div class="right"><span class="amt"' + (b.balance < 0 ? ' style="color:var(--bad)"' : '') + '>' + won(b.balance) + '</span>' +
         (isLow ? '<span class="badge bad">충전 필요</span>' : '') + '</div></li>';

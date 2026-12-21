@@ -34,6 +34,7 @@
     addEmail: '',
     addPhone: '',
     addBulk: '',
+    addInvite: true,
     busy: false
   };
 
@@ -277,7 +278,7 @@
 
   function lowNames() {
     var st = S.data.settings || {};
-    return balanceRows().filter(function (r) { return r.active && TM.isLow(TM.proj(r.b), st); });
+    return balanceRows().filter(function (r) { return r.active && TM.lowFor(r.b, st); });
   }
 
   function topupForm() {
@@ -323,10 +324,11 @@
     var low = lowNames();
     var h = '<div class="card"><h2>모임통장 잔액 <span class="count">장부 합계 ' + won(total) + '</span></h2><ul class="list">' +
       rows.map(function (r) {
-        var isLow = r.active && TM.isLow(TM.proj(r.b), st);
+        var isLow = r.active && TM.lowFor(r.b, st);
+        var fresh = r.active && TM.isNew(r.b);
         var left = TM.mealsLeft(TM.proj(r.b), st);
         var badge = isLow ? '<span class="badge bad">' + (TM.proj(r.b) < 0 ? '마이너스' + (r.b.negDays ? ' ' + r.b.negDays + '일째' : '') : '충전 필요') + (left !== null ? ' · ' + left + '회분' : '') + '</span>' : '';
-        var acts = badge +
+        var acts = badge + (fresh ? '<span class="tag">아직 시작 안 함</span>' : '') +
           (isLow && smsPhone(r.name) ? '<button class="btn ghost sm" data-act="nudge-sms" data-name="' + esc(r.name) + '">문자로 보내기</button><button class="btn ghost sm" data-act="call" data-name="' + esc(r.name) + '">전화</button>' : '') +
           (isLow ? '<button class="btn ghost sm" data-act="nudge" data-name="' + esc(r.name) + '">' + (smsPhone(r.name) ? '카톡 등으로' : '독촉 보내기') + '</button>' : '') +
           (canTopup() ? '<button class="btn ghost sm" data-act="fill-topup" data-name="' + esc(r.name) + '">충전</button>' : '') +
@@ -597,6 +599,7 @@
               (isAdmin() ? '<button data-act="rm-member" data-name="' + esc(n) + '" aria-label="' + esc(n) + ' 빼기">✕</button>' : '') + '</span>';
           }).join('') + '</div>'
         : '<p class="hint" style="margin:0 0 8px">아직 명단이 비어 있어요. 모임 사람들 이름을 추가해주세요.</p>') +
+      ((d.invited || []).length ? '<details class="meal" style="margin:0 0 10px"><summary><div class="t">초대 중 (아직 참여 전)</div><div class="s">' + d.invited.length + '명</div></summary><div class="chips" style="margin-top:8px">' + d.invited.map(function (n) { return '<span class="chip">' + esc(n) + '</span>'; }).join('') + '</div><p class="hint" style="margin:6px 0 0">본인이 앱에서 참여를 누르면 위 명단으로 올라와요.</p></details>' : '') +
       (isAdmin() ? '<label class="field" for="am">이름</label><input type="text" id="am" maxlength="20" placeholder="새 이름" value="' + esc(UI.addMember) + '">' +
       '<label class="field" for="am-email">이메일 (선택 · 충전 알림 메일용)</label><input type="text" id="am-email" inputmode="email" autocomplete="off" placeholder="name@example.com" value="' + esc(UI.addEmail) + '">' +
       '<label class="field" for="am-phone">휴대폰 (선택)</label><input type="tel" id="am-phone" inputmode="tel" autocomplete="off" placeholder="010-1234-5678" value="' + esc(UI.addPhone) + '">' +
@@ -604,6 +607,7 @@
       '<details class="meal" style="margin-top:12px"><summary><div class="t">여러 명 한 번에 추가</div><div class="s">카톡 명단 붙여 넣기</div></summary>' +
       '<p class="hint" style="margin:8px 0">한 줄에 한 명씩 붙여 넣으세요. 1. 2. 같은 번호나 빈 줄, 이미 있는 이름은 알아서 처리돼요.</p>' +
       '<textarea id="am-bulk" placeholder="홍길동&#10;김철수&#10;이영희">' + esc(UI.addBulk) + '</textarea>' +
+      '<label class="check" style="display:flex;align-items:flex-start;gap:8px;margin:8px 0 0;font-size:14px"><input type="checkbox" id="am-invite"' + (UI.addInvite ? ' checked' : '') + ' style="width:auto;margin:3px 0 0"> <span>초대 명단으로 추가 <small class="hint" style="display:block;margin:0">본인이 앱에서 "점심 모임에 참여할게요"를 눌러야 장부와 목록에 나타나요. 끄면 바로 회원이 돼요.</small></span></label>' +
       '<div class="btn-row"><button class="btn" data-act="add-members">한 번에 추가</button></div></details>' +
       contactManage() +
       '<p class="hint">이메일을 넣어 두면 잔액이 기준 이하가 될 때 그 사람에게 충전 안내 메일이 가요. 이미 있는 이름에 이메일을 넣으려면 같은 이름으로 다시 추가하세요. ✉ 표시를 누르면 테스트 메일을 보내요. 명단에서 빼도 지난 기록은 그대로 남아요.</p>' : '<p class="hint" style="margin:8px 0 0">명단 추가·수정과 연락처 관리는 관리자가 해요. 명단에 없는 사람이 있으면 관리자에게 알려 주세요.</p>') + '</div>';
@@ -1220,9 +1224,9 @@
         if (!bulk) { TM.toast('이름을 붙여 넣어주세요.', true); return; }
         if (UI.busy) return;
         setBusy(true, '추가하는 중…');
-        pinPost('addMembers', { names: bulk }).then(function (res) {
+        pinPost('addMembers', { names: bulk, invited: !!UI.addInvite }).then(function (res) {
           UI.addBulk = '';
-          TM.toast(res.added.length + '명을 추가했어요.' + (res.existed.length ? ' (이미 있는 ' + res.existed.length + '명은 건너뛰었어요)' : ''));
+          TM.toast(res.added.length + (UI.addInvite ? '명을 초대 명단에 올렸어요.' : '명을 추가했어요.') + (res.existed.length ? ' (이미 있는 ' + res.existed.length + '명은 건너뛰었어요)' : ''));
           return load({ force: true });
         }).catch(function (err) { TM.toast(err.message, true); }).finally(function () { setBusy(false); });
         break;
@@ -1499,6 +1503,7 @@
       var am = active(); if (am) attSync(am);
       UI.att[t.getAttribute('data-att')] = !!t.checked; updateAttCount(); updatePreview();
     }
+    if (t.id === 'am-invite') UI.addInvite = !!t.checked;
     if (t.id === 'treater') UI.treater = t.value;
     if (t.id === 'treater-sel') {
       if (t.value === '__other') { UI.treaterOther = true; UI.treater = ''; render(); var ti = document.getElementById('treater'); if (ti) ti.focus(); }

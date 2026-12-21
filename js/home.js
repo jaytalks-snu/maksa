@@ -5,17 +5,31 @@
   var el = document.getElementById('mine');
   if (!el) return;
   var esc = TM.esc, won = TM.won;
-  var S = { gateName: '', data: null, err: '', busy: false, email: '', phone: '', editing: false, sending: false, hist: false, histAll: false, histOpen: {}, histPeriod: 'all', donAmt: '', donThanks: '', donReason: '', donOpen: false, donReq: null, tpAmt: null, tpOpen: false, orgOpen: false, tpReq: null };
+  var S = { gateName: '', gateNew: false, gateNewName: '', data: null, err: '', busy: false, email: '', phone: '', editing: false, sending: false, hist: false, histAll: false, histOpen: {}, histPeriod: 'all', donAmt: '', donThanks: '', donReason: '', donOpen: false, donReq: null, tpAmt: null, tpOpen: false, orgOpen: false, tpReq: null };
 
   // 처음 열었을 때(이 폰에 이름이 없을 때) 보이는 가입 화면: 이름을 고르고 연락처를 등록하면 앱이 열려요.
   // 이미 가입된 이름은 연락처를 바꾸지 않고 "이 이름이 나예요"로 이어서 쓸 수 있어요. (새 폰·홈 화면 앱·카톡 브라우저에서 다시 열 때)
   function gateCard(d) {
     var names = (d.members || []).slice().sort();
-    var sel = S.gateName && names.indexOf(S.gateName) >= 0 ? S.gateName : '';
+    var invited = (d.invited || []).slice().sort();
+    var sel = S.gateName && (names.indexOf(S.gateName) >= 0 || invited.indexOf(S.gateName) >= 0) ? S.gateName : '';
+    var opt = function (n) { return '<option value="' + esc(n) + '"' + (n === sel ? ' selected' : '') + '>' + esc(n) + '</option>'; };
     var h = '<div class="card"><h2>처음 오셨나요?</h2><p class="hint" style="margin:0 0 10px">이름을 고르고 가입하면 내 잔액과 식사 내역을 볼 수 있어요. 한 번 가입하면 이 폰에서는 다음부터 바로 열려요.</p>' +
       '<label class="field" for="gate-name">내 이름</label><select id="gate-name"><option value="">이름 선택</option>' +
-      names.map(function (n) { return '<option value="' + esc(n) + '"' + (n === sel ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select>';
+      (invited.length
+        ? (names.length ? '<optgroup label="참여 중">' + names.map(opt).join('') + '</optgroup>' : '') + '<optgroup label="아직 참여 전">' + invited.map(opt).join('') + '</optgroup>'
+        : names.map(opt).join('')) + '</select>' +
+      '<p class="footer-links" style="margin:8px 0 0"><a href="#" data-act="gate-new">내 이름이 목록에 없어요</a></p>';
+    if (S.gateNew) {
+      return h + '<div style="margin-top:10px"><label class="field" for="gate-newname">내 이름 (실명)</label><input type="text" id="gate-newname" maxlength="20" placeholder="예) 홍길동" value="' + esc(S.gateNewName) + '">' +
+        '<div class="btn-row"><button class="btn ball" data-act="gate-participate">점심 모임에 참여할게요</button></div>' +
+        '<p class="hint" style="margin:6px 0 0">아주 가끔 나오셔도 괜찮아요. 충전은 식사에 함께하실 때 하시면 됩니다.</p></div></div>';
+    }
     if (!sel) return h + '</div>';
+    if (invited.indexOf(sel) >= 0) {
+      return h + '<div style="margin-top:10px"><div class="btn-row"><button class="btn ball" data-act="gate-participate">점심 모임에 참여할게요</button></div>' +
+        '<p class="hint" style="margin:6px 0 0">아주 가끔 나오셔도 괜찮아요. 충전은 식사에 함께하실 때 하시면 됩니다. 내 이름이 아니라면 누르지 말고 위에서 다시 골라 주세요.</p></div></div>';
+    }
     var cs = d.contact ? (d.contact[sel] || '') : null; // null: 서버가 아직 연락처 기능이 없는 옛 버전
     if (cs === '') {
       var auto = (d.settings || {}).contactAuto;
@@ -173,7 +187,7 @@
     var st = d.settings || {};
     var b = (d.balances || {})[me] || { balance: 0, projected: 0, pending: 0 };
     var proj = TM.proj(b);
-    var low = TM.isLow(proj, st);
+    var low = TM.lowFor(b, st);
     var left = TM.mealsLeft(proj, st);
     // 내가 확인해야 하는 식사가 있으면 가장 먼저 알려줘요.
     var todo = (d.meals || []).filter(function (m) {
@@ -194,6 +208,9 @@
       '<div class="right"><span class="amt"' + (b.balance < 0 ? ' style="color:var(--bad)"' : '') + '>' + won(b.balance) + '</span></div></div>';
     if (b.pending) {
       h += '<div class="stat-line"><span class="meta">확정 대기 ' + won(b.pending) + ' → 확정되면 예상 잔액 ' + won(proj) + '</span></div>';
+    }
+    if (TM.isNew(b)) {
+      h += '<p class="hint" style="margin:10px 0 0">아직 충전과 식사 기록이 없어요. 식사에 함께하실 때 아래에서 충전해 주세요.</p>';
     }
     if (low) {
       h += '<div class="banner bad" style="margin:10px 0 0">' + (proj < 0 ? '⚠ 잔액이 마이너스예요. ' : '잔액이 얼마 안 남았어요' + (left !== null ? ' (식사 약 ' + left + '번 분)' : '') + '. ') +
@@ -275,9 +292,11 @@
     var st = d.settings || {};
     var amt = S.tpAmt === null ? String(st.topup || 100000) : S.tpAmt;
     var b0 = (d.balances || {})[me] || { balance: 0, projected: 0, pending: 0 };
-    var low = TM.isLow(TM.proj(b0), st);
+    var low = TM.lowFor(b0, st), fresh = TM.isNew(b0);
     return '<div class="card"><h2>충전하기</h2>' +
-      (low
+      (fresh
+        ? '<p class="hint" style="margin:0 0 8px">아직 충전이 없어요. 식사에 함께하실 때 충전해 주세요. 한 번에 ' + won(st.topup || 100000) + ' 정도를 권해요.</p>'
+        : low
         ? '<p class="hint" style="margin:0 0 8px">잔액이 얼마 안 남았어요. 모임통장으로 송금한 뒤 여기에 기록하세요. 결제 담당이 입금을 확인하면 잔액에 반영돼요. 한 번에 ' + won(st.topup || 100000) + ' 정도를 권해요.</p>'
         : '<p class="hint" style="margin:0 0 8px">잔액은 충분해요. 미리 충전하고 싶을 때만 펼쳐 보세요.</p>') +
       pendingBox(d, me, '충전') +
@@ -403,7 +422,7 @@
     }
     var me = TM.store.get('name');
     if (!me || (d.members || []).indexOf(me) < 0) {
-      if (!(d.members || []).length) { setRest(true); el.innerHTML = orgCard(d, null); return; } // 명단이 아직 비어 있으면(처음 설치) 총무 페이지로 갈 수 있게 열어 둬요
+      if (!(d.members || []).length && !(d.invited || []).length) { setRest(true); el.innerHTML = orgCard(d, null); return; } // 명단이 아직 비어 있으면(처음 설치) 총무 페이지로 갈 수 있게 열어 둬요
       setRest(false);
       el.innerHTML = gateCard(d);
       return;
@@ -520,6 +539,23 @@
         render();
       }).catch(function (err) { TM.toast(err.message, true); b.disabled = false; b.textContent = '송금했어요 · 후원 기록'; })
         .finally(function () { S.sending = false; });
+    } else if (act === 'gate-new') {
+      S.gateNew = true; S.gateName = ''; render();
+    } else if (act === 'gate-participate') {
+      var pn = S.gateNew ? String((document.getElementById('gate-newname') || {}).value || S.gateNewName || '').replace(/\s+/g, ' ').trim() : S.gateName;
+      if (!pn || S.sending) { if (!pn) TM.toast('이름을 입력해 주세요.', true); return; }
+      if (!confirm(pn + '님이 맞나요? 점심 모임에 참여합니다.')) return;
+      S.sending = true; b.disabled = true; b.classList.add('busy-btn'); b.textContent = '참여하는 중…';
+      TM.post('joinSelf', { name: pn }).then(function (r) {
+        S.data.members = r.members || S.data.members;
+        S.data.invited = r.invited || [];
+        S.data.contact = S.data.contact || {};
+        if (S.data.contact[pn] === undefined) S.data.contact[pn] = '';
+        S.gateName = pn; S.gateNew = false; S.gateNewName = ''; S.email = ''; S.phone = '';
+        TM.toast(r && r.already ? '이미 참여 중인 이름이에요. 아래에서 이어가세요.' : '참여했어요. 이제 가입하고 시작해 보세요.');
+        render();
+      }).catch(function (err) { TM.toast(err.message, true); b.disabled = false; b.classList.remove('busy-btn'); b.textContent = '점심 모임에 참여할게요'; })
+        .finally(function () { S.sending = false; });
     } else if (act === 'gate-join') {
       var gn = S.gateName;
       if (!gn || S.sending) return;
@@ -568,12 +604,13 @@
   });
 
   el.addEventListener('change', function (e) {
-    if (e.target.id === 'gate-name') { S.gateName = e.target.value; S.email = ''; S.phone = ''; render(); }
+    if (e.target.id === 'gate-name') { S.gateName = e.target.value; S.gateNew = false; S.email = ''; S.phone = ''; render(); }
   });
 
   el.addEventListener('input', function (e) {
     if (e.target.id === 'mine-email') S.email = e.target.value;
     else if (e.target.id === 'mine-phone') S.phone = e.target.value;
+    else if (e.target.id === 'gate-newname') S.gateNewName = e.target.value;
     else if (e.target.id === 'tp-amount') { var td = e.target.value.replace(/[^\d]/g, ''); if (td !== e.target.value) e.target.value = td; S.tpAmt = td; }
     else if (e.target.id === 'don-amount') { var dd = e.target.value.replace(/[^\d]/g, ''); if (dd !== e.target.value) e.target.value = dd; S.donAmt = dd; }
     else if (e.target.id === 'don-reason') S.donReason = e.target.value;
