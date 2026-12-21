@@ -113,6 +113,16 @@ input[type=text], input[type=password], input[type=date], input[type=tel], input
   min-height: 48px;
   outline: none;
 }
+/* 아이폰(사파리·크롬) 날짜 칸은 안쪽 글자 영역의 기본 너비 때문에 칸이 화면 밖으로 삐져나가요 */
+input[type=date] {
+  -webkit-appearance: none; appearance: none;
+  display: block; width: 100%; min-width: 0; max-width: 100%;
+  -webkit-min-logical-width: calc(100% - 28px);
+  height: 48px; line-height: 1.2; text-align: left; overflow: hidden;
+}
+input[type=date]::-webkit-date-and-time-value { text-align: left; min-width: 0; margin: 0; }
+input[type=date]::-webkit-datetime-edit { padding: 0; max-width: 100%; overflow: hidden; }
+input[type=date]::-webkit-calendar-picker-indicator { margin: 0; }
 input:focus, select:focus, textarea:focus { border-color: var(--court-2); box-shadow: 0 0 0 3px rgba(43, 106, 80, .18); }
 textarea { resize: vertical; min-height: 84px; }
 .row { display: flex; gap: 8px; align-items: stretch; }
@@ -282,3 +292,15 @@ body.working::before { content: ''; position: fixed; left: 0; top: 0; height: 3p
 @keyframes tm-slide { 0% { left: -40%; } 100% { left: 100%; } }
 body.working { cursor: progress; }
 body.working button:disabled { opacity: .6; }
+
+/* 오늘 할 일 한 줄, 접어 둔 목록 */
+a.todo{font-weight:700;color:var(--court-2);text-decoration:underline}
+details.fold{margin:0 0 14px}
+details.fold>summary{cursor:pointer;font-weight:700;padding:10px 4px}
+
+/* 진행 중 표시: 맨 위 막대 + 화면 아래 '처리 중' 알림 + 누른 버튼의 빙글빙글 */
+body.working::after { content: '처리 중이에요… 잠시만 기다려 주세요'; position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: rgba(20,30,25,.92); color: #fff; padding: 12px 20px; border-radius: 999px; font-size: 15px; font-weight: 700; z-index: 9998; box-shadow: 0 4px 16px rgba(0,0,0,.25); white-space: nowrap; pointer-events: none; }
+button.busy-btn { position: relative; }
+button.busy-btn::before { content: ''; display: inline-block; width: 14px; height: 14px; margin-right: 8px; vertical-align: -2px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: tm-spin .7s linear infinite; }
+@keyframes tm-spin { to { transform: rotate(360deg); } }
+body.working button:disabled { opacity: .75; }

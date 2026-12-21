@@ -71,7 +71,7 @@
     var me = S.me && bal[S.me] ? bal[S.me] : null;
     var h = '<div class="card"><h2>모임통장 잔액 <span class="count">합계 ' + won(total) + '</span></h2>';
     if (me && TM.isLow(TM.proj(me), st)) {
-      h += '<div class="banner bad">내 잔액이 ' + (TM.proj(me) < 0 ? '마이너스예요.' : '얼마 안 남았어요.') + '  <b>' + won(st.topup || 50000) + '</b>을 충전해 주세요.' + (st.note ? '<br>' + esc(st.note) : '') + '</div>';
+      h += '<div class="banner bad">내 잔액이 ' + (TM.proj(me) < 0 ? '마이너스예요.' : '얼마 안 남았어요.') + '  <b>' + won(st.topup || 100000) + '</b>을 충전해 주세요.' + (st.note ? '<br>' + esc(st.note) : '') + '</div>';
     }
     var lowCount = rows.filter(function (n) { return d.members.indexOf(n) >= 0 && TM.isLow(TM.proj(bal[n]), st); }).length;
     h += '<label class="check" style="display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:14px"><input type="checkbox" id="only-low"' + (S.onlyLow ? ' checked' : '') + ' style="width:auto;margin:0"> 충전이 필요한 사람만 보기 (' + lowCount + '명)</label>';
@@ -101,7 +101,7 @@
 
   function render() {
     var d = S.data;
-    document.getElementById('group').textContent = d.group || '식사 정산';
+    document.getElementById('group').textContent = d.group || '막사정산';
     var h = '';
 
     var pending = d.meals.filter(function (m) { return m.status === 'open' || m.status === 'closed' || m.status === 'disputed'; });
@@ -149,7 +149,7 @@
     if (done.length) {
       h += '<div class="card"><h2>식사 내역 <span class="count">' + done.length + '</span></h2>' + done.map(function (m) {
         return '<details class="meal"><summary><div><div class="t">' + esc(TM.fmtDate(m.date)) + (m.place ? ' · ' + esc(m.place) : '') +
-          '</div><div class="s">' + (m.organizer ? '총무 ' + esc(m.organizer) + ' · ' : '') + (m.card ? '카드 ' + esc(m.card) + ' · ' : '') + (m.payer ? '대납 ' + esc(m.payer) + (m.payerDone ? ' ✓' : ' (정산 전)') + ' · ' : '') + m.count + '명 · ' + (m.treatAll ? esc(m.treater) + '님이 쐈어요' : '인당 ' + TM.mealPerText(m) + (m.treat > 0 ? ' · ' + esc(m.treater) + '님 ' + won(m.treat) + ' 쏨' + (m.treatFrom === 'balance' ? '(잔액)' : '') : '')) + '</div></div>' +
+          '</div><div class="s">' + (m.organizer ? '총무 ' + esc(m.organizer) + ' · ' : '') + (m.card ? '카드 ' + esc(m.card) + ' · ' : '') + (m.payer ? '대납 ' + esc(m.payer) + (m.payerDone ? ' ✓' : ' (정산 전)') + ' · ' : '') + m.count + '명 · ' + (m.treatAll ? esc(m.treater) + '님이 쐈어요' : '인당 ' + TM.mealPerText(m) + (m.treat > 0 ? ' · ' + esc(m.treater) + '님 ' + won(m.treat) + ' 쏨' + (m.treatFrom === 'balance' ? '(잔액)' : '') : '')) + (m.fundUse > 0 ? ' · 후원금 ' + won(m.fundUse) + ' 사용' : '') + '</div></div>' +
           '<div class="amt" style="font-weight:800">' + (m.treatAll ? '🎉 쏨' : won((m.pay !== undefined ? m.pay : m.total) + (m.treatFrom === 'balance' ? (m.treat || 0) : 0))) + '</div></summary>' +
           (TM.treatLine(m) || m.hasReceipt ? '<p class="hint" style="margin:8px 0 4px">' + (TM.treatLine(m) ? TM.treatLine(m) + ' · ' : '') + (m.hasReceipt ? '<a href="#" data-receipt="' + esc(m.id) + '">영수증 보기</a>' : '') + '</p>' : '') + '<ul class="list">' +
           m.checkins.map(function (c) {
