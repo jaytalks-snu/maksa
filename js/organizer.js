@@ -1059,7 +1059,7 @@
         // PIN 확인과 장부 읽기를 동시에 보내서 기다리는 시간을 줄여요.
         var pre = TM.get('ledger'); pre.catch(function () {});
         TM.post('verify', { pin: pin }).then(function (v) {
-          S.role = v.role || 'admin'; // 예전 서버는 역할을 안 알려줘요(PIN 하나였으니 관리자로 취급)
+          S.role = v.role || 'admin'; TM.store.set('orgRole', S.role); // 예전 서버는 역할을 안 알려줘요(PIN 하나였으니 관리자로 취급)
           TM.store.set('pin', pin);
           return load({ force: true, ledger: pre }).then(startPolling);
         }).catch(function (err) {
@@ -1572,7 +1572,7 @@
     if (!S.pin) { render(); return; }
     document.body.classList.add('working');
     var pre = TM.get('ledger'); pre.catch(function () {});
-    TM.post('verify', { pin: S.pin }).then(function (v) { S.role = v.role || 'admin'; }).then(function () { return load({ force: true, ledger: pre }); }).then(startPolling).then(function () { document.body.classList.remove('working'); }).catch(function (err) {
+    TM.post('verify', { pin: S.pin }).then(function (v) { S.role = v.role || 'admin'; TM.store.set('orgRole', S.role); }).then(function () { return load({ force: true, ledger: pre }); }).then(startPolling).then(function () { document.body.classList.remove('working'); }).catch(function (err) {
       document.body.classList.remove('working');
       if (/PIN/.test(err.message)) { logout(); return; } // 저장된 PIN이 바뀌었으면 다시 입력
       app.innerHTML = '<div class="card center"><div class="banner bad">' + esc(err.message) + '</div>' +

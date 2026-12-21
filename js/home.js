@@ -5,7 +5,7 @@
   var el = document.getElementById('mine');
   if (!el) return;
   var esc = TM.esc, won = TM.won;
-  var S = { gateName: '', data: null, err: '', busy: false, email: '', phone: '', editing: false, sending: false, hist: false, histAll: false, histOpen: {}, histPeriod: 'all', donAmt: '', donThanks: '', donReason: '', donOpen: false, donReq: null, tpAmt: null, tpOpen: false, tpReq: null };
+  var S = { gateName: '', data: null, err: '', busy: false, email: '', phone: '', editing: false, sending: false, hist: false, histAll: false, histOpen: {}, histPeriod: 'all', donAmt: '', donThanks: '', donReason: '', donOpen: false, donReq: null, tpAmt: null, tpOpen: false, orgOpen: false, tpReq: null };
 
   // 처음 열었을 때(이 폰에 이름이 없을 때) 보이는 가입 화면: 이름을 고르고 연락처를 등록하면 앱이 열려요.
   // 이미 가입된 이름은 연락처를 바꾸지 않고 "이 이름이 나예요"로 이어서 쓸 수 있어요. (새 폰·홈 화면 앱·카톡 브라우저에서 다시 열 때)
@@ -249,17 +249,28 @@
   }
   function orgCard(d, me) {
     var mine = me ? (d.meals || []).filter(function (m) { return m.organizer === me && (m.status === 'open' || m.status === 'closed' || m.status === 'disputed'); }) : [];
-    var slim = '<a class="btn ghost" style="display:block;text-align:center;text-decoration:none;margin:0 0 14px" href="organizer.html">오늘 총무예요 → ' + (mine.length ? '새 식사 기록하기' : '식사 기록하기') + '</a>';
-    if (!mine.length) return slim;
+    var role = TM.store.get('orgRole') || '';
+    var canPay = role === 'admin' || role === 'payer';
+    var pay = canPay ? (d.topupReqs || []).length + (d.donations || []).filter(function (x) { return x.status === 'pending'; }).length : 0;
     var late = mine.some(function (m) { return dayDiff(m.date) >= 3; });
-    return '<div class="banner ' + (late ? 'bad' : 'warn') + '" style="margin:0 0 10px"><b>내가 맡은 마감 전 식사 ' + mine.length + '건</b>' +
-      '<ul class="list" style="margin:8px 0 0">' + mine.slice(0, 3).map(function (m) {
+    var row = function (title, sub, btn, cls) {
+      return '<li style="display:block"><div class="who">' + title + (sub ? '<div class="hint" style="margin:2px 0 0;font-weight:400">' + sub + '</div>' : '') + '</div>' +
+        '<a class="btn ' + (cls || 'ghost') + ' sm" style="display:block;text-align:center;text-decoration:none;margin:6px 0 0" href="organizer.html">' + btn + '</a></li>';
+    };
+    var rows = '';
+    if (mine.length) {
+      rows += row('<b>맡은 식사 마감하기</b> · ' + mine.length + '건', mine.slice(0, 3).map(function (m) {
         var n = dayDiff(m.date);
         var how = m.status === 'open' ? (m.hold ? '충전 대기 · 마감 전' : '기록 중') : m.status === 'closed' ? '참석자 확인 대기' : '이의 접수';
-        return '<li><div class="who">' + esc(TM.fmtDate(m.date)) + (m.place ? ' · ' + esc(m.place) : '') +
-          '<div class="hint" style="margin:0;font-weight:400">' + how + (n ? ' · ' + n + '일째' : '') + '</div></div></li>';
-      }).join('') + '</ul>' + (mine.length > 3 ? '<div class="hint" style="margin:6px 0 0">외 ' + (mine.length - 3) + '건은 총무 페이지에서 볼 수 있어요.</div>' : '') + '</div>' +
-      '<a class="btn" style="display:block;text-align:center;text-decoration:none;margin:0 0 10px" href="organizer.html">이어서 하기</a>' + slim;
+        return esc(TM.fmtDate(m.date)) + (m.place ? ' ' + esc(m.place) : '') + ' · ' + how + (n ? ' · ' + n + '일째' : '');
+      }).join('<br>') + (mine.length > 3 ? '<br>외 ' + (mine.length - 3) + '건' : ''), '이어서 하기', late ? 'bad' : '');
+    }
+    rows += row('<b>새 식사 기록하기</b>', '', '식사 기록하기', mine.length ? 'ghost' : '');
+    rows += row('<b>입금 확인·관리</b>' + (pay ? ' · 입금 확인 ' + pay + '건 대기' : ''), canPay ? '충전·후원 입금 확인, 명단, 연락처' : '명단·연락처 보기 (PIN 필요)', '총무 페이지 열기', 'ghost');
+    var urgent = mine.length > 0 || pay > 0;
+    var tag = (mine.length ? '마감 전 ' + mine.length + '건' : '') + (mine.length && pay ? ' · ' : '') + (pay ? '입금 확인 ' + pay + '건' : '');
+    return '<details class="opt fold" id="org-box" style="margin:0 0 14px"' + (urgent || S.orgOpen ? ' open' : '') + '><summary>총무로서의 역할' + (tag ? ' <span class="count">' + tag + '</span>' : '') + '</summary>' +
+      '<div class="card" style="margin-top:6px"><ul class="list" style="margin:0">' + rows + '</ul></div></details>';
   }
 
   function topupCard(d, me) {
@@ -574,7 +585,7 @@
   document.addEventListener('visibilitychange', function () { if (document.hidden) markLeft(); else if (donDraft() && donDraft().left) render(); });
   window.addEventListener('pagehide', markLeft);
 
-  el.addEventListener('toggle', function (e) { if (!e.target) return; if (e.target.id === 'don-box') S.donOpen = e.target.open; else if (e.target.id === 'tp-box') S.tpOpen = e.target.open; }, true);
+  el.addEventListener('toggle', function (e) { if (!e.target) return; if (e.target.id === 'don-box') S.donOpen = e.target.open; else if (e.target.id === 'tp-box') S.tpOpen = e.target.open; else if (e.target.id === 'org-box') S.orgOpen = e.target.open; }, true);
 
   render();
   load();
