@@ -114,8 +114,8 @@
         var un = unfinished();
         var saved = TM.store.get('active');
         var keep = d.meals.filter(function (m) { return m.id === saved && m.status !== 'cancelled'; })[0];
-        // 총무는 직전에 보던 진행 중인 식사로 바로 이어서 들어가요. 관리자는 항상 홈(목록)에서 시작해요. (충전·명단·카드 관리가 홈에 있어서)
-        if (un.length && !isAdmin() && keep && !isFinal(keep)) { S.mode = 'meal'; S.activeId = keep.id; prefill(active()); try { history.replaceState({ tm: 'home' }, ''); } catch (e) {} pushMealState(); }
+        // PIN을 입력하고 들어오면 누구나 홈(목록)에서 시작해요. 내가 맡은 마감 전 식사는 홈 맨 위 카드에서 바로 열 수 있어요.
+        if (false && un.length && !isAdmin() && keep && !isFinal(keep)) { S.mode = 'meal'; S.activeId = keep.id; prefill(active()); try { history.replaceState({ tm: 'home' }, ''); } catch (e) {} pushMealState(); }
       }
       var sig = JSON.stringify(d.meals) + '|' + d.members.join(',') + '|' + (S.contacts || []).map(function (c) { return c.name + c.state + c.reqAt + c.phone; }).join(',');
       var changed = sig !== S.sig;
@@ -344,19 +344,21 @@
   function donationCard() {
     if (!canTopup()) return '';
     var d = S.data, dons = d.donations || [], fund = d.fund || { donated: 0, used: 0, balance: 0 };
-    var pend = dons.filter(function (x) { return x.status === 'pending'; });
+    var pend = (d.topupReqs || []).map(function (x) { return { id: x.id, type: '충전', name: x.name, date: x.date, amount: x.amount, reason: '' }; })
+      .concat(dons.filter(function (x) { return x.status === 'pending'; }).map(function (x) { return { id: x.id, type: '후원', name: x.name, date: x.date, amount: x.amount, reason: x.reason || '' }; }));
     var done = dons.filter(function (x) { return x.status === 'confirmed'; });
     if (!pend.length && !done.length) return '';
-    var h = '<div class="card"><h2>후원 <span class="count">남은 후원금 ' + won(fund.balance) + '</span></h2>';
+    var h = '<div class="card"><h2>입금 확인 <span class="count">' + (pend.length ? pend.length + '건 대기' : '후원금 ' + won(fund.balance)) + '</span></h2>';
     if (pend.length) {
-      h += '<p class="hint" style="margin:0 0 8px">회원이 후원을 기록했어요. 토스에서 입금된 것을 확인한 뒤 눌러 주세요. 확인하면 그 뒤에 시작하는 식사부터 자동으로 먼저 쓰여요.</p><ul class="list">' + pend.map(function (x) {
-        return '<li style="display:block"><div class="stat-line" style="align-items:center"><div class="who">' + esc(x.name) +
-          '<div class="hint" style="margin:0;font-weight:400">' + esc(TM.fmtDate(x.date)) + (x.reason ? ' · ' + esc(x.reason) : '') + '</div></div><span class="amt">' + won(x.amount) + '</span></div>' +
+      h += '<p class="hint" style="margin:0 0 8px">회원이 송금했다고 기록한 건이에요. 토스에서 입금된 것을 확인하고 눌러 주세요. 금액이 다르면 고쳐서 확인하세요. 충전은 잔액에 바로 기록되고, 후원은 그 뒤에 시작하는 식사부터 자동으로 먼저 쓰여요.</p><ul class="list">' + pend.map(function (x) {
+        return '<li style="display:block"><div class="stat-line" style="align-items:center"><div class="who">' + esc(x.name) + ' <span class="tag">' + esc(x.type) + '</span>' +
+          '<div class="hint" style="margin:0;font-weight:400">' + esc(TM.fmtDate(x.date)) + (x.reason ? ' · ' + esc(x.reason) : '') + '</div></div>' +
+          '<input type="tel" inputmode="numeric" id="don-amt-' + esc(x.id) + '" value="' + esc(String(x.amount)) + '" aria-label="입금된 금액(원)" style="width:116px;text-align:right"></div>' +
           '<div class="row-act"><button class="btn sm" data-act="don-ok" data-id="' + esc(x.id) + '">입금 확인</button>' +
           '<button class="btn ghost sm" data-act="don-no" data-id="' + esc(x.id) + '">거절</button></div></li>';
       }).join('') + '</ul>';
     } else {
-      h += '<p class="hint" style="margin:0">입금을 확인할 후원이 없어요. 확인된 후원 ' + won(fund.donated) + ' · 식사에 쓴 금액 ' + won(fund.used) + '. 남은 후원금은 그 뒤에 시작하는 식사부터 자동으로 먼저 쓰여요.</p>';
+      h += '<p class="hint" style="margin:0">확인할 입금이 없어요. 확인된 후원 ' + won(fund.donated) + ' · 식사에 쓴 금액 ' + won(fund.used) + '. 남은 후원금은 그 뒤에 시작하는 식사부터 자동으로 먼저 쓰여요.</p>';
     }
     if (isAdmin() && done.length) {
       h += '<details class="opt" style="margin-top:12px"><summary>확인된 후원 내역 (' + done.length + '건)</summary><ul class="list">' + done.slice(0, 30).map(function (x) {
@@ -403,11 +405,11 @@
   function blockMessage(x) {
     var st = S.data.settings || {}, a = blockAmounts(x);
     return '[' + (S.data.group || '막사정산') + '] ' + x.name + '님, 지금 식사 정산을 마감하려는데 모임통장 잔액이 부족해서 마감이 안 돼요. ' +
-      '이번 식사만 채우려면 최소 ' + won(a.min) + ', ' + won(a.rec) + '을 보내 주시면 앞으로도 편해요' + (a.left !== null ? ' (이번 식사 빼고 약 ' + a.left + '회분)' : '') + '. 지금 모임통장으로 보내 주시고 알려 주세요.' + (st.note ? '\n' + st.note : '');
+      '이번 식사만 채우려면 최소 ' + won(a.min) + ', ' + won(a.rec) + '을 보내 주시면 앞으로도 편해요' + (a.left !== null ? ' (이번 식사 빼고 약 ' + a.left + '회분)' : '') + '. 지금 모임통장으로 보내 주시고, 앱 홈의 \'충전하기\'에서 \'송금했어요\'를 눌러 주세요.' + (st.note ? '\n' + st.note : '');
   }
   // 총무가 관리자에게 보내는 입금 확인 부탁
   function askAdminMessage(items) {
-    return '[' + (S.data.group || '막사정산') + '] 결제 담당·관리자님, 식사 자리에서 아래 분께 모임통장에 입금을 부탁했어요. 토스에서 입금을 확인하시고 충전 기록 부탁드려요. 기록되면 바로 마감할게요.\n' +
+    return '[' + (S.data.group || '막사정산') + '] 결제 담당·관리자님, 식사 자리에서 아래 분께 모임통장에 입금을 부탁했어요. 토스에서 입금을 확인하시고 앱의 \'입금 확인\'에서 눌러 주세요. 확인되면 바로 마감할게요.\n' +
       items.map(function (x) { return '- ' + x.name + ' (최소 ' + won(blockAmounts(x).min) + ' 이상)'; }).join('\n');
   }
 
@@ -417,7 +419,7 @@
     var box = document.getElementById('block-box');
     if (!box) return;
     box.innerHTML = '<div class="banner bad" style="margin-top:12px"><b>아직 마감할 수 없어요. 잔액이 부족한 분이 있어요.</b><br>' +
-      '총무님, 지금 같이 계신 분께 <b>바로 넣어 달라고 말씀해 주세요.</b> 보낸 뒤 ' + (canTopup() ? '홈의 충전 기록에서 충전을 기록한 뒤 이 식사로 돌아오면' : '결제 담당이나 관리자에게 입금 확인과 충전 기록을 부탁하면') + ' 마감할 수 있어요.</div>' +
+      '총무님, 지금 같이 계신 분께 <b>바로 넣어 달라고 말씀해 주세요.</b> 그분이 송금하고 앱 홈의 <b>"충전하기"</b>에서 기록하면, ' + (canTopup() ? '아래 "입금 확인"에서 확인한 뒤' : '결제 담당이나 관리자가 입금을 확인한 뒤') + ' 이 식사로 돌아와 마감할 수 있어요.</div>' +
       '<ul class="list">' + items.map(function (x, i) {
         var ph = smsPhone(x.name);
         return '<li style="display:block"><div class="stat-line" style="align-items:center"><div class="who">' + esc(x.name) +
@@ -447,7 +449,7 @@
   function nudgeMessage(name) {
     var st = S.data.settings || {}, b = (S.data.balances || {})[name], p = TM.proj(b);
     return '[' + (S.data.group || '막사정산') + '] ' + name + '님, 모임통장 ' + (p < 0 ? '잔액이 마이너스(' + won(p) + ')예요.' : '예상 잔액이 ' + won(p) + '이에요.') +
-      ' 다음 식사 전에 ' + won(st.topup || 100000) + '을 충전해 주세요.' + (st.note ? '\n' + st.note : '');
+      ' 다음 식사 전에 ' + won(st.topup || 100000) + '을 충전해 주세요. 보내신 뒤 앱 홈의 \'충전하기\'에서 \'송금했어요\'를 눌러 주세요.' + (st.note ? '\n' + st.note : '');
   }
 
   // ───────── 홈 ─────────
@@ -1220,7 +1222,9 @@
         break;
       }
       case 'don-ok':
-        run(pinPost('confirmDonation', { id: b.getAttribute('data-id'), by: isPayer() ? (TM.store.get('name') || '') : '' }), '입금을 확인했어요. 후원금이 다음에 시작하는 식사부터 쓰여요.', { label: '확인 중…' });
+        var dinp = document.getElementById('don-amt-' + b.getAttribute('data-id')), damt = dinp ? parseInt(dinp.value.replace(/[^\d]/g, '') || '0', 10) : 0;
+        if (dinp && !(damt >= 1000)) { TM.toast('입금된 금액을 1,000원 이상으로 입력해 주세요.', true); return; }
+        run(pinPost('confirmDonation', { id: b.getAttribute('data-id'), amount: damt || undefined, by: isPayer() ? (TM.store.get('name') || '') : '' }), '입금을 확인했어요.', { label: '확인 중…' });
         break;
       case 'don-no':
         if (!confirm('입금이 확인되지 않은 신청으로 보고 거절할까요?')) return;

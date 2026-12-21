@@ -5,7 +5,7 @@
   var el = document.getElementById('mine');
   if (!el) return;
   var esc = TM.esc, won = TM.won;
-  var S = { gateName: '', data: null, err: '', busy: false, email: '', phone: '', editing: false, sending: false, hist: false, histAll: false, histOpen: {}, histPeriod: 'all', donAmt: '', donReason: '', donOpen: false, donReq: null };
+  var S = { gateName: '', data: null, err: '', busy: false, email: '', phone: '', editing: false, sending: false, hist: false, histAll: false, histOpen: {}, histPeriod: 'all', donAmt: '', donReason: '', donOpen: false, donReq: null, tpAmt: null, tpOpen: false, tpReq: null };
 
   // 처음 열었을 때(이 폰에 이름이 없을 때) 보이는 가입 화면: 이름을 고르고 연락처를 등록하면 앱이 열려요.
   // 이미 가입된 이름은 연락처를 바꾸지 않고 "이 이름이 나예요"로 이어서 쓸 수 있어요. (새 폰·홈 화면 앱·카톡 브라우저에서 다시 열 때)
@@ -219,15 +219,47 @@
     return h;
   }
 
+  // ───────── 송금 뒤 "확인해 주세요" 메시지: 결제 담당·관리자에게 바로 보내요 ─────────
+  function askText(kind, who, amount, reason) {
+    return '[' + (S.data && S.data.group || '막사정산') + '] ' + who + '님이 모임통장에 ' + won(amount) + '을 송금했어요. (' + kind + (reason ? ' · ' + reason : '') + ') 입금 확인 부탁드려요.\n총무 페이지 → 입금 확인에서 눌러 주시면 돼요 👉 ' + TM.pageUrl('organizer.html');
+  }
+  function pendingItems(d, me) {
+    var a = (d.topupReqs || []).filter(function (x) { return x.name === me; }).map(function (x) { return { id: x.id, kind: '충전', amount: x.amount, reason: '' }; });
+    var b = (d.donations || []).filter(function (x) { return x.name === me && x.status === 'pending'; }).map(function (x) { return { id: x.id, kind: '후원', amount: x.amount, reason: x.reason || '' }; });
+    return a.concat(b);
+  }
+  // 입금 확인을 기다리는 내 신청과, 확인을 부탁하는 버튼들
+  function pendingBox(d, me, kind) {
+    var list = pendingItems(d, me).filter(function (x) { return x.kind === kind; });
+    if (!list.length) return '';
+    var contacts = (d.settings || {}).askContacts || [];
+    return list.map(function (x) {
+      return '<div class="banner ok" style="margin:0 0 8px"><b>' + esc(kind) + ' ' + won(x.amount) + '</b> · 입금 확인을 기다리고 있어요<br><small>결제 담당이 토스에서 확인하면 ' + (kind === '충전' ? '잔액에 반영돼요' : '후원 내역에 공개돼요') + '. 바로 알려 주면 더 빨라요.</small>' +
+        '<div class="btn-row" style="margin:8px 0 0"><button class="btn sm" data-act="ask-share" data-id="' + esc(x.id) + '">송금했어요, 확인해 주세요 (카톡 등)</button>' +
+        contacts.map(function (c, i) { return '<button class="btn ghost sm" data-act="ask-sms" data-id="' + esc(x.id) + '" data-i="' + i + '">문자 · ' + esc(c.name) + '</button>'; }).join('') + '</div></div>';
+    }).join('');
+  }
+
+  // ───────── 충전하기: 모임통장으로 보낸 뒤 기록하면, 결제 담당이 입금을 확인해 충전을 기록해요 ─────────
+  function topupCard(d, me) {
+    var st = d.settings || {};
+    var amt = S.tpAmt === null ? String(st.topup || 100000) : S.tpAmt;
+    return '<div class="card"><h2>충전하기</h2>' +
+      '<p class="hint" style="margin:0 0 8px">모임통장으로 송금한 뒤 여기에 기록하세요. 결제 담당이 입금을 확인하면 잔액에 반영돼요. 한 번에 ' + won(st.topup || 100000) + ' 정도를 권해요.</p>' +
+      pendingBox(d, me, '충전') +
+      '<details class="opt" id="tp-box"' + (S.tpOpen ? ' open' : '') + '><summary>충전하는 방법</summary>' +
+      '<p class="hint" style="margin:6px 0 4px"><b>1. 모임통장으로 보내세요</b><br>' + (st.donateInfo ? esc(st.donateInfo).replace(/\n/g, '<br>') : '송금할 계좌는 단톡방 안내를 확인해 주세요.') + '</p>' +
+      '<p class="hint" style="margin:6px 0 4px"><b>2. 보낸 금액을 기록하고 확인을 부탁하세요</b></p>' +
+      '<label class="field" for="tp-amount">보낸 금액 (원)</label><input type="tel" id="tp-amount" inputmode="numeric" value="' + esc(amt) + '">' +
+      '<div class="btn-row"><button class="btn" data-act="topup-req">송금했어요 · 확인 요청</button></div></details></div>';
+  }
+
   // ───────── 후원: 모임통장으로 보낸 뒤 기록하면, 결제 담당이 입금을 확인한 뒤에 공개돼요 ─────────
   function donateCard(d, me) {
     var st = d.settings || {}, fund = d.fund || { donated: 0, balance: 0 };
-    var mine = (d.donations || []).filter(function (x) { return x.name === me && x.status === 'pending'; });
     var h = '<div class="card"><h2>후원하기 <span class="count">선택</span></h2>' +
       '<p class="hint" style="margin:0 0 8px">모임에 보태고 싶을 때 쓰세요. 후원금은 모임통장에 쌓였다가, 입금이 확인된 뒤에 시작하는 식사부터 순서대로 먼저 쓰여요. 다 쓰면 다시 멤버들이 나눠 내요.' + (fund.donated > 0 ? ' 지금 남은 후원금 <b>' + won(fund.balance) + '</b>.' : '') + '</p>';
-    if (mine.length) {
-      h += '<div class="banner ok" style="margin:0 0 8px">입금 확인을 기다리는 후원: ' + mine.map(function (x) { return won(x.amount); }).join(', ') + '<br><small>결제 담당이 입금을 확인하면 후원 내역에 공개돼요.</small></div>';
-    }
+    h += pendingBox(d, me, '후원');
     h += '<details class="opt" id="don-box"' + (S.donOpen ? ' open' : '') + '><summary>후원하는 방법</summary>' +
       '<p class="hint" style="margin:6px 0 4px"><b>1. 모임통장으로 보내세요</b><br>' + (st.donateInfo ? esc(st.donateInfo).replace(/\n/g, '<br>') : '송금할 계좌는 단톡방 안내를 확인해 주세요.') + '</p>' +
       '<p class="hint" style="margin:6px 0 4px"><b>2. 보낸 뒤 여기에 기록하세요</b></p>' +
@@ -307,7 +339,7 @@
       return;
     }
     setRest(true);
-    el.innerHTML = meCard(d, me) + histCard(d, me) + contactCard(d, me) + donateCard(d, me);
+    el.innerHTML = meCard(d, me) + topupCard(d, me) + histCard(d, me) + contactCard(d, me) + donateCard(d, me);
   }
 
   function load() {
@@ -337,6 +369,33 @@
       TM.store.set('name', v);
       S.email = ''; S.phone = ''; S.gateName = '';
       render();
+    } else if (act === 'topup-req') {
+      var ta = parseInt(String(S.tpAmt === null ? ((S.data.settings || {}).topup || 100000) : S.tpAmt).replace(/[^\d]/g, '') || '0', 10), tme = TM.store.get('name');
+      if (S.sending) return;
+      if (!(ta >= 1000)) { TM.toast('보낸 금액을 1,000원 이상으로 입력해 주세요.', true); return; }
+      if (!confirm(tme + '님이 모임통장으로 ' + won(ta) + '을 보내셨나요?\n보내신 뒤에 눌러 주세요.')) return;
+      if (!S.tpReq) S.tpReq = 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+      S.sending = true; b.disabled = true; b.textContent = '기록하는 중…';
+      TM.post('requestTopup', { name: tme, amount: ta, reqId: S.tpReq }).then(function (r) {
+        if (S.data) S.data.topupReqs = r.topupReqs;
+        S.tpAmt = null; S.tpReq = null; S.tpOpen = false;
+        TM.toast('충전 신청을 기록했어요. 아래 버튼으로 결제 담당에게 확인을 부탁하세요.');
+        render();
+      }).catch(function (err) { TM.toast(err.message, true); b.disabled = false; b.textContent = '송금했어요 · 확인 요청'; })
+        .finally(function () { S.sending = false; });
+    } else if (act === 'ask-share' || act === 'ask-sms') {
+      var me2 = TM.store.get('name'), it = pendingItems(S.data || {}, me2).filter(function (x) { return x.id === b.getAttribute('data-id'); })[0];
+      if (!it) return;
+      var text = askText(it.kind, me2, it.amount, it.reason);
+      if (act === 'ask-sms') {
+        var c = ((S.data.settings || {}).askContacts || [])[Number(b.getAttribute('data-i'))];
+        if (!c) return;
+        window.location.href = 'sms:' + c.phone + (/iPhone|iPad|iPod/.test(navigator.userAgent) ? '&' : '?') + 'body=' + encodeURIComponent(text);
+      } else if (navigator.share) {
+        navigator.share({ text: text }).catch(function (err) { if (err && err.name === 'AbortError') return; TM.copy(text).then(function () { TM.toast('문구를 복사했어요. 카톡에 붙여 넣으세요.'); }); });
+      } else {
+        TM.copy(text).then(function () { TM.toast('문구를 복사했어요. 카톡에 붙여 넣으세요.'); }, function () { TM.toast('복사하지 못했어요.', true); });
+      }
     } else if (act === 'donate') {
       var da = parseInt(String(S.donAmt || '').replace(/[^\d]/g, '') || '0', 10), dme = TM.store.get('name');
       if (S.sending) return;
@@ -405,11 +464,12 @@
   el.addEventListener('input', function (e) {
     if (e.target.id === 'mine-email') S.email = e.target.value;
     else if (e.target.id === 'mine-phone') S.phone = e.target.value;
+    else if (e.target.id === 'tp-amount') { var td = e.target.value.replace(/[^\d]/g, ''); if (td !== e.target.value) e.target.value = td; S.tpAmt = td; }
     else if (e.target.id === 'don-amount') { var dd = e.target.value.replace(/[^\d]/g, ''); if (dd !== e.target.value) e.target.value = dd; S.donAmt = dd; }
     else if (e.target.id === 'don-reason') S.donReason = e.target.value;
   });
 
-  el.addEventListener('toggle', function (e) { if (e.target && e.target.id === 'don-box') S.donOpen = e.target.open; }, true);
+  el.addEventListener('toggle', function (e) { if (!e.target) return; if (e.target.id === 'don-box') S.donOpen = e.target.open; else if (e.target.id === 'tp-box') S.tpOpen = e.target.open; }, true);
 
   render();
   load();
