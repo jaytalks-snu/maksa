@@ -329,8 +329,9 @@ body.working button:disabled { opacity: .75; }
 .inst-guide .txt { font-size: 14.5px; line-height: 1.45; }
 .inst-guide .txt b { font-weight: 800; }
 .inst-arrow { position: fixed; z-index: 61; left: 50%; font-size: 44px; line-height: 1; color: var(--ball); text-shadow: 0 2px 8px rgba(0, 0, 0, .5); animation: instBounce 1s ease-in-out infinite; pointer-events: none; }
-.inst-arrow.down { bottom: 6px; transform: translateX(-50%); }
+.inst-arrow.down { bottom: 6px; left: auto; right: 26px; transform: none; }
 .inst-arrow.up { top: 6px; right: 16px; left: auto; transform: none; }
+.inst-arrow.upl { top: 6px; left: 16px; transform: none; }
 @keyframes instBounce { 0%, 100% { margin-top: 0; } 50% { margin-top: 10px; } }
 @media (prefers-reduced-motion: reduce) { .inst-arrow { animation: none; } }
 /* 앱 설치 QR 화면 */
