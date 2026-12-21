@@ -1,0 +1,323 @@
+/* 공통 도구: API 호출, 금액 계산, 표시 형식 */
+(function (root) {
+  'use strict';
+
+  var TM = {};
+
+  // ───────── API ─────────
+  function apiUrl() {
+    var cfg = root.APP_CONFIG || {};
+    var u = cfg.API_URL || '';
+    if (!/^https:\/\/script\.google\.com\/.+\/exec/.test(u)) {
+      throw new Error('config.js 에 Apps Script 웹 앱 URL(…/exec)이 아직 설정되지 않았어요.');
+    }
+    return u;
+  }
+
+  function request(url, opts) {
+    var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 25000) : null;
+    var o = opts || {};
+    if (ctrl) o.signal = ctrl.signal;
+    return fetch(url, o)
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (!data || data.ok !== true) throw new Error((data && data.error) || '요청에 실패했어요.');
+        return data;
+      })
+      .catch(function (err) {
+        if (err && err.name === 'AbortError') throw new Error('서버 응답이 너무 늦어요. 잠시 뒤 다시 시도해주세요.');
+        if (err instanceof TypeError) throw new Error('네트워크에 연결할 수 없어요.');
+        throw err;
+      })
+      .finally(function () { if (timer) clearTimeout(timer); });
+  }
+
+  TM.get = function (action, params) {
+    var q = new URLSearchParams(Object.assign({ action: action, _t: Date.now() }, params || {}));
+    return request(apiUrl() + '?' + q.toString());
+  };
+
+  // text/plain 으로 보내면 브라우저가 사전 요청(CORS preflight)을 하지 않아 Apps Script에서 잘 동작해요.
+  TM.post = function (action, body) {
+    return request(apiUrl(), {
+      method: 'POST',
+      redirect: 'follow',
+      body: JSON.stringify(Object.assign({ action: action }, body || {}))
+    });
+  };
+
+  // ───────── 금액 계산 (organizer-backend.gs 의 computeShares_ 와 같은 규칙) ─────────
+  // 체크인한 사람끼리 똑같이 나누고, 나눠떨어지지 않는 몇 원은 체크인 순서대로 앞사람부터 1원씩 더 냅니다.
+  TM.computeShares = function (total, names) {
+    var n = names.length;
+    if (n < 1) return null;
+    var base = Math.floor(total / n);
+    var rest = total - base * n;
+    var amounts = {};
+    names.forEach(function (nm, i) { amounts[nm] = base + (i < rest ? 1 : 0); });
+    return { perPerson: base, remainder: rest, amounts: amounts };
+  };
+
+  // 인당 금액 표시: 18,666원 / 나눠떨어지지 않으면 18,666~18,667원
+  TM.perPersonText = function (r) {
+    return TM.won(r.perPerson) + (r.remainder > 0 ? '~' + TM.won(r.perPerson + 1) : '');
+  };
+
+  // 저장된 식사의 인당 금액 표시 (총액·인원·인당 기준 내림값에서 나머지를 되짚어 계산)
+  TM.mealPerText = function (m) {
+    var pay = m.pay !== undefined ? m.pay : m.total;
+    return TM.perPersonText({ perPerson: m.perPerson, remainder: pay - m.perPerson * m.count });
+  };
+
+  // 영수증 총액과 쏜 금액 안내 한 줄. 쏜 금액이 없으면 빈 문자열
+  TM.treatLine = function (m) {
+    if (!m || !(m.treat > 0)) return '';
+    if (m.treatFrom === 'balance') {
+      return '영수증 ' + TM.won(m.total) + ' 중 ' + TM.esc(m.treater || '누군가') + '님이 ' + TM.won(m.treat) + ' 쏨 (그 분 잔액에서 차감)' + (m.pay > 0 ? ' → 나머지 ' + TM.won(m.pay) + '은 참석자가 나눔' : '');
+    }
+    return '영수증 ' + TM.won(m.total) + ' 중 ' + TM.esc(m.treater || '누군가') + '님이 ' + TM.won(m.treat) + ' 쏨 → 나눈 금액 ' + TM.won(m.pay);
+  };
+
+  // ───────── 영수증 사진 ─────────
+  // 폰으로 찍은 큰 사진을 가로·세로 1400px 이하 JPEG으로 줄여서 올립니다. (보통 200~400KB)
+  TM.compressImage = function (file) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onerror = function () { reject(new Error('사진을 읽지 못했어요.')); };
+      reader.onload = function () {
+        var img = new Image();
+        img.onerror = function () { reject(new Error('사진을 열지 못했어요. 다른 사진을 선택해주세요.')); };
+        img.onload = function () {
+          var max = 1400, w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+          var k = Math.min(1, max / Math.max(w, h));
+          var c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(w * k));
+          c.height = Math.max(1, Math.round(h * k));
+          var ctx = c.getContext('2d');
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(0, 0, c.width, c.height);
+          ctx.drawImage(img, 0, 0, c.width, c.height);
+          resolve(c.toDataURL('image/jpeg', 0.72));
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  };
+
+  // 영수증 사진을 화면 위에 크게 보여줍니다. 아무 데나 누르면 닫혀요.
+  TM.showReceipt = function (mealId) {
+    var ov = document.createElement('div');
+    ov.className = 'receipt-ov';
+    ov.innerHTML = '<div class="receipt-box"><p class="hint" style="color:#fff;margin:0 0 8px">영수증을 불러오는 중…</p></div>';
+    ov.addEventListener('click', function () { ov.remove(); });
+    document.body.appendChild(ov);
+    return TM.get('receipt', { id: mealId }).then(function (res) {
+      var box = ov.querySelector('.receipt-box');
+      var im = document.createElement('img');
+      im.alt = '영수증';
+      im.src = res.image;
+      box.innerHTML = '';
+      box.appendChild(im);
+      var p = document.createElement('p');
+      p.className = 'hint';
+      p.style.cssText = 'color:#fff;margin:8px 0 0;text-align:center';
+      p.textContent = '아무 곳이나 누르면 닫혀요.';
+      box.appendChild(p);
+    }).catch(function (e) {
+      ov.remove();
+      TM.toast(e.message || '영수증을 불러오지 못했어요.', true);
+    });
+  };
+
+  // (예상) 잔액이 충전 경고 기준 미만인지. 기준은 서버가 계산한 alertAt (없으면 설정한 low)
+  TM.isLow = function (balance, settings) {
+    var s = settings || {};
+    var at = s.alertAt !== undefined ? s.alertAt : (s.low || 0);
+    return Number(balance) < Number(at);
+  };
+
+  // 아직 충전도 식사도 한 번도 없는 회원(명단에만 있는 분)
+  TM.isNew = function (b) {
+    return !b || (!Number(b.topup) && !Number(b.used) && !Number(b.pending) && !Number(b.balance));
+  };
+  // 충전 경고 대상인지: 시작 전 회원은 제외하고, 나머지는 예상 잔액이 기준 미만이면 해당
+  TM.lowFor = function (b, settings) {
+    return !TM.isNew(b) && TM.isLow(TM.proj(b), settings);
+  };
+
+  // 승인 대기분까지 뺀 예상 잔액
+  TM.proj = function (b) {
+    return b ? (b.projected !== undefined ? b.projected : b.balance) : 0;
+  };
+
+  // 마이너스 마감 모드: block(차단) · grace(유예) · allow(허용). 옛 서버 응답(block 만 있음)도 처리
+  TM.negMode = function (st) {
+    st = st || {};
+    return st.negMode || (st.block === false ? 'allow' : 'block');
+  };
+
+  // 이 식사로 잔액이 마이너스가 되는 사람을 서버와 같은 규칙으로 나눕니다.
+  //  hard: 마감을 막는 사람 (reason: limit=한도 초과 / overdue=충전 기한 지남 / block=차단)
+  //  soft: 경고만 하는 사람 (허용 모드, 또는 유예 한도 안)
+  TM.shortfalls = function (amounts, bal, st) {
+    var mode = TM.negMode(st), hard = [], soft = [];
+    var limit = mode === 'grace' ? Number((st && st.negLimit) || 0) : 0;
+    var graceDays = Number((st && st.graceDays) || 7);
+    Object.keys(amounts).forEach(function (n) {
+      var b = (bal || {})[n], p = TM.proj(b), amt = amounts[n], after = p - amt;
+      if (after >= 0) return;
+      var item = { name: n, proj: p, amount: amt, after: after, negDays: (b && b.negDays) || 0 };
+      if (mode === 'grace') {
+        if (after < -limit) { item.reason = 'limit'; item.limit = limit; hard.push(item); }
+        else if (p < 0 && item.negDays > graceDays) { item.reason = 'overdue'; hard.push(item); }
+        else soft.push(item);
+      } else if (mode === 'block') { item.reason = 'block'; hard.push(item); }
+      else soft.push(item);
+    });
+    return { hard: hard, soft: soft };
+  };
+
+  // 마이너스인 사람의 상태 한 줄: '3일째 · 충전 기한 4일 남음' (유예 모드일 때만 기한 표시)
+  TM.negText = function (b, st) {
+    if (!b || !(TM.proj(b) < 0)) return '';
+    var d = b.negDays || 0, t = d + '일째';
+    if (TM.negMode(st) === 'grace') {
+      var left = Number((st && st.graceDays) || 7) - d;
+      t += left > 0 ? ' · 충전 기한 ' + left + '일 남음' : ' · 충전 기한 지남';
+    }
+    return t;
+  };
+
+  // 지금 예상 잔액으로 몇 번 더 식사할 수 있는지 (한 번 식사 금액을 모르면 null)
+  TM.mealsLeft = function (projected, settings) {
+    var t = Number((settings && settings.typical) || 0);
+    return t > 0 ? Math.max(0, Math.floor(Number(projected) / t)) : null;
+  };
+
+  // ───────── 표시 형식 ─────────
+  TM.won = function (n) {
+    if (n === null || n === undefined || n === '' || isNaN(Number(n))) return '-';
+    return Number(n).toLocaleString('ko-KR') + '원';
+  };
+
+  TM.esc = function (s) {
+    return String(s === null || s === undefined ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  };
+
+  var DOW = ['일', '월', '화', '수', '목', '금', '토'];
+
+  TM.fmtDate = function (ymd) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(ymd || '');
+    if (!m) return ymd || '';
+    var d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    return Number(m[2]) + '월 ' + Number(m[3]) + '일 (' + DOW[d.getDay()] + ')';
+  };
+
+  TM.todayYmd = function () {
+    var d = new Date();
+    var p = function (x) { return String(x).padStart(2, '0'); };
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+  };
+
+  TM.timeLeft = function (iso, nowMs) {
+    var t = Date.parse(iso);
+    if (!isFinite(t)) return '';
+    var ms = t - (nowMs === undefined ? Date.now() : nowMs);
+    if (ms <= 0) return '곧';
+    var mins = Math.ceil(ms / 60000);
+    var h = Math.floor(mins / 60);
+    var m = mins % 60;
+    if (h >= 1) return m ? h + '시간 ' + m + '분' : h + '시간';
+    return m + '분';
+  };
+
+  var STATUS = {
+    open: ['기록 중', 'warn'],
+    closed: ['확정 대기', 'warn'],
+    disputed: ['이의 접수', 'bad'],
+    confirmed: ['확정', 'ok'],
+    cancelled: ['취소', '']
+  };
+  TM.statusBadge = function (s) {
+    var v = STATUS[s] || [s, ''];
+    return '<span class="badge ' + v[1] + '">' + TM.esc(v[0]) + '</span>';
+  };
+
+  var APPROVAL = {
+    approved: ['확인', 'ok'],
+    auto: ['자동 확인', 'ok'],
+    pending: ['대기', ''],
+    disputed: ['이의', 'bad']
+  };
+  TM.approvalBadge = function (a) {
+    var v = APPROVAL[a];
+    if (!v) return '';
+    return '<span class="badge ' + v[1] + '">' + v[0] + '</span>';
+  };
+
+  // ───────── 화면 도구 ─────────
+  TM.toast = function (msg, isErr) {
+    if (typeof document === 'undefined') return;
+    var el = document.getElementById('toast');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'toast';
+      el.className = 'toast';
+      document.body.appendChild(el);
+    }
+    el.textContent = msg;
+    el.className = 'toast show' + (isErr ? ' err' : '');
+    clearTimeout(TM._toastTimer);
+    TM._toastTimer = setTimeout(function () { el.className = 'toast' + (isErr ? ' err' : ''); }, isErr ? 4200 : 2200);
+  };
+
+  // 화면이 보이는 동안만 주기적으로 실행해요. (배터리·요청 수 절약)
+  TM.poll = function (fn, ms) {
+    var timer = null;
+    function tick() {
+      if (document.hidden) return;
+      Promise.resolve(fn()).catch(function () {});
+    }
+    function start() { if (!timer) timer = setInterval(tick, ms); }
+    function stop() { clearInterval(timer); timer = null; }
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) stop(); else { tick(); start(); }
+    });
+    start();
+    return { stop: stop, start: start };
+  };
+
+  TM.store = {
+    get: function (k) { try { return localStorage.getItem('tm_' + k) || ''; } catch (e) { return ''; } },
+    set: function (k, v) { try { localStorage.setItem('tm_' + k, v); } catch (e) {} },
+    del: function (k) { try { localStorage.removeItem('tm_' + k); } catch (e) {} }
+  };
+
+  TM.copy = function (text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text);
+    }
+    return new Promise(function (resolve, reject) {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      try { document.execCommand('copy') ? resolve() : reject(new Error('copy failed')); } catch (e) { reject(e); }
+      document.body.removeChild(ta);
+    });
+  };
+
+  // 같은 폴더의 다른 페이지 주소 (GitHub Pages 하위 경로에서도 동작)
+  TM.pageUrl = function (file, query) {
+    var base = location.href.split('#')[0].split('?')[0];
+    base = base.substring(0, base.lastIndexOf('/') + 1);
+    return base + file + (query ? '?' + query : '');
+  };
+
+  root.TM = TM;
+  if (typeof module !== 'undefined' && module.exports) module.exports = TM;
+})(typeof window !== 'undefined' ? window : globalThis);
