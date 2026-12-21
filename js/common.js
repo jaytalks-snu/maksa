@@ -227,8 +227,8 @@
   };
 
   var STATUS = {
-    open: ['체크인 중', 'warn'],
-    closed: ['승인 대기', 'warn'],
+    open: ['기록 중', 'warn'],
+    closed: ['확정 대기', 'warn'],
     disputed: ['이의 접수', 'bad'],
     confirmed: ['확정', 'ok'],
     cancelled: ['취소', '']
@@ -239,8 +239,8 @@
   };
 
   var APPROVAL = {
-    approved: ['승인', 'ok'],
-    auto: ['자동 승인', 'ok'],
+    approved: ['확인', 'ok'],
+    auto: ['자동 확인', 'ok'],
     pending: ['대기', ''],
     disputed: ['이의', 'bad']
   };

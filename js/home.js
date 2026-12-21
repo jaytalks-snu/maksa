@@ -5,15 +5,33 @@
   var el = document.getElementById('mine');
   if (!el) return;
   var esc = TM.esc, won = TM.won;
-  var S = { data: null, err: '', busy: false, email: '', phone: '', editing: false, sending: false, hist: false, histAll: false, histOpen: {}, histPeriod: 'all' };
+  var S = { gateName: '', data: null, err: '', busy: false, email: '', phone: '', editing: false, sending: false, hist: false, histAll: false, histOpen: {}, histPeriod: 'all' };
 
-  function pickCard(d) {
+  // 처음 열었을 때(이 폰에 이름이 없을 때) 보이는 가입 화면: 이름을 고르고 연락처를 등록하면 앱이 열려요.
+  // 이미 가입된 이름은 연락처를 바꾸지 않고 "이 이름이 나예요"로 이어서 쓸 수 있어요. (새 폰·홈 화면 앱·카톡 브라우저에서 다시 열 때)
+  function gateCard(d) {
     var names = (d.members || []).slice().sort();
-    if (!names.length) return '';
-    return '<div class="card"><h2>내 현황</h2><p class="hint" style="margin:0 0 10px">내 이름을 고르면 내 잔액과 충전이 필요한지 바로 보여요. 이 폰에만 저장돼요.</p>' +
-      '<select id="mine-pick"><option value="">이름 선택</option>' +
-      names.map(function (n) { return '<option value="' + esc(n) + '">' + esc(n) + '</option>'; }).join('') + '</select>' +
-      '<div class="btn-row"><button class="btn" data-act="pick">이 이름이 나예요</button></div></div>';
+    var sel = S.gateName && names.indexOf(S.gateName) >= 0 ? S.gateName : '';
+    var h = '<div class="card"><h2>처음 오셨나요?</h2><p class="hint" style="margin:0 0 10px">이름을 고르고 가입하면 내 잔액과 식사 내역을 볼 수 있어요. 한 번 가입하면 이 폰에서는 다음부터 바로 열려요.</p>' +
+      '<label class="field" for="gate-name">내 이름</label><select id="gate-name"><option value="">이름 선택</option>' +
+      names.map(function (n) { return '<option value="' + esc(n) + '"' + (n === sel ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select>';
+    if (!sel) return h + '</div>';
+    var cs = d.contact ? (d.contact[sel] || '') : null; // null: 서버가 아직 연락처 기능이 없는 옛 버전
+    if (cs === '') {
+      var auto = (d.settings || {}).contactAuto;
+      h += '<p class="hint" style="margin:12px 0 8px">이메일은 충전 안내와 식사 요약 메일에, 휴대폰은 급할 때 전화 연락에만 쓰여요. 관리자만 볼 수 있어요. ' +
+        (auto ? '가입하면 바로 등록돼요.' : '관리자가 확인해 승인하면 등록돼요.') + ' 한 번 등록하면 직접 바꿀 수 없어요.</p>' +
+        '<label class="field" for="mine-email">이메일</label><input type="text" id="mine-email" inputmode="email" autocomplete="email" placeholder="name@example.com" value="' + esc(S.email) + '">' +
+        '<label class="field" for="mine-phone">휴대폰 번호</label><input type="tel" id="mine-phone" inputmode="tel" autocomplete="tel" placeholder="010-1234-5678" value="' + esc(S.phone) + '">' +
+        '<div class="btn-row"><button class="btn ball" data-act="gate-join">가입하고 시작하기</button></div>' +
+        '<p class="footer-links" style="margin:10px 0 0"><a href="#" data-act="gate-skip">나중에 할게요 (이름만 고르고 들어가기)</a></p>';
+    } else {
+      h += '<div class="banner ' + (cs === 'ok' ? 'ok' : 'warn') + '" style="margin:12px 0 0">' +
+        (cs === 'pending' ? '가입 신청이 승인을 기다리고 있어요. ' : cs === 'ok' ? '이미 가입된 이름이에요. ' : '') +
+        '이 폰에서 이어서 쓰려면 아래를 눌러 주세요. 내 이름이 아니라면 누르지 말고 관리자에게 말해주세요.</div>' +
+        '<div class="btn-row"><button class="btn ball" data-act="gate-enter">이 이름이 나예요</button></div>';
+    }
+    return h + '</div>';
   }
 
   // 이메일·휴대폰 번호 등록 신청. 승인 전에는 저장되지 않고, 이미 등록된 사람은 바꿀 수 없어요.
@@ -120,7 +138,7 @@
       ? '마이너스였던 적이 있어요 (가장 낮았을 때 ' + won(H.min) + ').'
       : '한 번도 마이너스가 된 적이 없어요. 내 충전금은 내가 참석한 식사에만 쓰였어요.') + '</p>';
     if (H.waiting.length) {
-      h += '<p class="hint" style="margin:0 0 6px">승인·확정을 기다리는 식사 ' + H.waiting.map(function (w) {
+      h += '<p class="hint" style="margin:0 0 6px">확정을 기다리는 식사 ' + H.waiting.map(function (w) {
         return esc(TM.fmtDate(w.date)) + (w.place ? ' ' + esc(w.place) : '') + ' ' + won(w.amt);
       }).join(', ') + ' (확정되면 아래에 들어가요)</p>';
     }
@@ -157,29 +175,29 @@
     var proj = TM.proj(b);
     var low = TM.isLow(proj, st);
     var left = TM.mealsLeft(proj, st);
-    // 내가 승인해야 하는 식사가 있으면 가장 먼저 알려줘요. (총무가 대신 체크인한 경우에도 여기서 바로 승인하러 갈 수 있어요)
+    // 내가 확인해야 하는 식사가 있으면 가장 먼저 알려줘요.
     var todo = (d.meals || []).filter(function (m) {
       return m.status === 'closed' && (m.checkins || []).some(function (c) { return c.name === me && c.approval === 'pending'; });
     });
     var h = '';
     if (todo.length) {
-      h += '<div class="card"><div class="banner warn" style="margin:0"><b>승인할 식사가 ' + todo.length + '건 있어요</b><ul class="list" style="margin:8px 0 0">' +
+      h += '<div class="card"><div class="banner warn" style="margin:0"><b>확인할 식사가 ' + todo.length + '건 있어요</b> <span style="font-weight:400">(이의가 없으면 자동 확정)</span><ul class="list" style="margin:8px 0 0">' +
         todo.map(function (m) {
           var c = m.checkins.filter(function (x) { return x.name === me; })[0];
           return '<li><div class="who">' + esc(TM.fmtDate(m.date)) + (m.place ? ' · ' + esc(m.place) : '') +
             '<div class="hint" style="margin:0;font-weight:400">내가 낼 금액 ' + won(c.amount) + (c.by === '총무' ? ' · 총무가 대신 체크인' : '') + '</div></div>' +
-            '<div class="right"><a class="btn sm" style="text-decoration:none" href="' + esc(TM.pageUrl('checkin.html', 'm=' + encodeURIComponent(m.id))) + '">확인하고 승인</a></div></li>';
+            '<div class="right"><a class="btn sm" style="text-decoration:none" href="' + esc(TM.pageUrl('checkin.html', 'm=' + encodeURIComponent(m.id))) + '">확인하기</a></div></li>';
         }).join('') + '</ul></div></div>';
     }
     h += '<div class="card"><h2>내 현황 <span class="count">' + esc(me) + '</span></h2>';
     h += '<div class="stat-line"><div class="who" style="font-weight:700">모임통장 내 잔액</div>' +
       '<div class="right"><span class="amt"' + (b.balance < 0 ? ' style="color:var(--bad)"' : '') + '>' + won(b.balance) + '</span></div></div>';
     if (b.pending) {
-      h += '<div class="stat-line"><span class="meta">승인 대기 ' + won(b.pending) + ' → 확정되면 예상 잔액 ' + won(proj) + '</span></div>';
+      h += '<div class="stat-line"><span class="meta">확정 대기 ' + won(b.pending) + ' → 확정되면 예상 잔액 ' + won(proj) + '</span></div>';
     }
     if (low) {
       h += '<div class="banner bad" style="margin:10px 0 0">' + (proj < 0 ? '⚠ 잔액이 마이너스예요. ' : '잔액이 얼마 안 남았어요' + (left !== null ? ' (식사 약 ' + left + '번 분)' : '') + '. ') +
-        '<b>' + won(st.topup || 50000) + '</b>을 모임통장에 충전해 주세요.' + (st.note ? '<br>' + esc(st.note) : '') + '</div>';
+        '<b>' + won(st.topup || 100000) + '</b>을 모임통장에 충전해 주세요.' + (st.note ? '<br>' + esc(st.note) : '') + '</div>';
       var neg = TM.negText(b, st);
       if (neg) h += '<p class="hint" style="margin:6px 0 0">마이너스 ' + esc(neg) + '</p>';
     } else {
@@ -201,16 +219,76 @@
     return h;
   }
 
+  // 가입(이름 선택)을 마치기 전에는 아래 카드들(총무·장부·통계)을 감춰요. 화면에서만 가리는 것이라 주소를 직접 여는 것까지 막지는 않아요.
+  var restEl = document.getElementById('rest');
+  function setRest(show) { if (restEl) restEl.hidden = !show; }
+  if (restEl && !TM.store.get('name')) restEl.hidden = true;
+
+  // ───────── 홈 화면에 앱으로 설치하도록 안내 ─────────
+  var instEl = document.getElementById('install');
+  var Inst = { evt: null };
+  function inStandalone() {
+    try { return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true; } catch (e) { return false; }
+  }
+  function instHidden() {
+    var t = parseInt(TM.store.get('installHide') || '0', 10);
+    return isFinite(t) && t > 0 && Date.now() - t < 3 * 86400000; // 닫으면 3일 동안 안 보여요
+  }
+  function installHtml() {
+    if (inStandalone() || instHidden()) return '';
+    var ua = (window.navigator && window.navigator.userAgent) || '';
+    var x = '<button class="btn ghost sm" data-act="inst-x" style="margin-left:auto">닫기</button>';
+    if (/KAKAOTALK/i.test(ua)) {
+      return '<div class="banner warn" style="margin:0 0 12px"><b>카카오톡 안에서 열렸어요.</b><br>여기서는 앱 설치가 안 되고, 저장되는 내 이름도 사파리·크롬과 따로예요. ' +
+        '오른쪽 아래(또는 위)의 <b>⋯</b> 메뉴에서 <b>다른 브라우저로 열기</b>를 눌러 사파리나 크롬으로 열어 주세요.' +
+        '<div class="btn-row" style="margin:8px 0 0"><button class="btn ghost sm" data-act="inst-copy">주소 복사</button>' + x + '</div></div>';
+    }
+    if (Inst.evt) {
+      return '<div class="banner ok" style="margin:0 0 12px"><b>홈 화면에 앱으로 설치하면 아이콘 한 번으로 열려요.</b>' +
+        '<div class="btn-row" style="margin:8px 0 0"><button class="btn sm" data-act="inst-go">앱으로 설치</button>' + x + '</div></div>';
+    }
+    if (/iPhone|iPad|iPod/.test(ua)) {
+      return '<div class="banner ok" style="margin:0 0 12px"><b>홈 화면에 추가하면 앱처럼 열려요.</b><br>사파리·크롬 모두 같은 방법이에요. ' +
+        '화면의 <b>공유 버튼</b>(□에서 ↑ 화살표)을 누르고, 메뉴를 위로 올려 <b>홈 화면에 추가</b> → <b>추가</b>를 누르세요.' +
+        '<div class="btn-row" style="margin:8px 0 0">' + x + '</div></div>';
+    }
+    return '';
+  }
+  function renderInstall() { if (instEl) instEl.innerHTML = installHtml(); }
+  window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); Inst.evt = e; renderInstall(); });
+  window.addEventListener('appinstalled', function () { Inst.evt = null; renderInstall(); });
+  if (instEl) instEl.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-act]');
+    if (!b) return;
+    e.preventDefault();
+    var a = b.getAttribute('data-act');
+    if (a === 'inst-x') { TM.store.set('installHide', String(Date.now())); renderInstall(); }
+    else if (a === 'inst-copy') { TM.copy(location.origin + location.pathname).then(function () { TM.toast('주소를 복사했어요. 사파리나 크롬에 붙여 넣으세요.'); }, function () { TM.toast('복사하지 못했어요.', true); }); }
+    else if (a === 'inst-go' && Inst.evt) {
+      var ev = Inst.evt; Inst.evt = null;
+      try { ev.prompt(); } catch (err) { /* 설치 창을 못 띄우면 안내만 사라져요 */ }
+      renderInstall();
+    }
+  });
+  renderInstall();
+
   function render() {
     var d = S.data;
     if (!d) {
+      setRest(!!TM.store.get('name') || !!S.err);
       el.innerHTML = S.err
         ? '<div class="card"><h2>내 현황</h2><p class="hint" style="margin:0">' + esc(S.err) + '</p></div>'
         : '<div class="card"><h2>내 현황</h2><div class="loading" style="padding:8px 0"><div class="spinner"></div>불러오는 중…</div></div>';
       return;
     }
     var me = TM.store.get('name');
-    if (!me || (d.members || []).indexOf(me) < 0) { el.innerHTML = pickCard(d); return; }
+    if (!me || (d.members || []).indexOf(me) < 0) {
+      if (!(d.members || []).length) { setRest(true); el.innerHTML = ''; return; } // 명단이 아직 비어 있으면(처음 설치) 총무 페이지로 갈 수 있게 열어 둬요
+      setRest(false);
+      el.innerHTML = gateCard(d);
+      return;
+    }
+    setRest(true);
     el.innerHTML = meCard(d, me) + histCard(d, me) + contactCard(d, me);
   }
 
@@ -234,12 +312,30 @@
     if (!b) return;
     e.preventDefault();
     var act = b.getAttribute('data-act');
-    if (act === 'pick') {
-      var v = (document.getElementById('mine-pick') || {}).value;
+    if (act === 'gate-enter' || act === 'gate-skip') {
+      var v = S.gateName;
       if (!v) { TM.toast('이름을 골라주세요.', true); return; }
       if (!confirm(v + '님이 맞나요?')) return; // 다른 사람 이름을 잘못 누르는 실수를 막아요
       TM.store.set('name', v);
+      S.email = ''; S.phone = ''; S.gateName = '';
       render();
+    } else if (act === 'gate-join') {
+      var gn = S.gateName;
+      if (!gn || S.sending) return;
+      if (!S.email.trim() || !S.phone.trim()) { TM.toast('이메일과 휴대폰 번호를 입력해 주세요. 지금 어렵다면 아래 "나중에 할게요"를 눌러 주세요.', true); return; }
+      if (!confirm(gn + '님이 맞나요?')) return;
+      S.sending = true;
+      b.disabled = true; b.textContent = '가입하는 중…';
+      TM.post('requestContact', { name: gn, email: S.email, phone: S.phone }).then(function (r) {
+        var done = r && r.contact === 'ok';
+        TM.store.set('name', gn);
+        TM.toast(done ? '가입했어요.' : '신청했어요. 관리자가 승인하면 등록돼요.');
+        S.data.contact = S.data.contact || {};
+        S.data.contact[gn] = done ? 'ok' : 'pending';
+        S.email = ''; S.phone = ''; S.gateName = ''; S.editing = false;
+        render();
+      }).catch(function (err) { TM.toast(err.message, true); b.disabled = false; b.textContent = '가입하고 시작하기'; })
+        .finally(function () { S.sending = false; });
     } else if (act === 'hist-open') { S.hist = true; render();
     } else if (act === 'hist-close') { S.hist = false; S.histAll = false; render();
     } else if (act === 'hist-all') { S.histAll = true; render();
@@ -268,6 +364,10 @@
         render();
       }).catch(function (err) { TM.toast(err.message, true); }).finally(function () { S.sending = false; });
     }
+  });
+
+  el.addEventListener('change', function (e) {
+    if (e.target.id === 'gate-name') { S.gateName = e.target.value; S.email = ''; S.phone = ''; render(); }
   });
 
   el.addEventListener('input', function (e) {

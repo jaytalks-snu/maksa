@@ -1,4 +1,4 @@
-/* 참석자 화면: QR로 들어와 체크인 → 내 금액 확인 → 승인/이의 */
+/* 참석자 화면: 내 금액 확인 → 확인/이의 (QR로 체크인도 가능) */
 (function () {
   'use strict';
 
@@ -69,7 +69,7 @@
   function myAmountCard(m, mine) {
     var note = m.status === 'confirmed' ? '모임통장 잔액에서 차감됐어요.' : '확정되면 모임통장 잔액에서 차감돼요.';
     if (m.treatFrom === 'balance' && m.treater === mine.name) note += ' (내 몫 + 내가 쏜 ' + won(m.treat) + ' 포함)';
-    if (mine.by === '총무') note += ' 총무가 대신 체크인했어요. 참석하지 않았다면 아래에서 이의를 남겨 주세요.';
+    if (mine.by === '총무') note += ' 오늘 식사에 함께하지 않았다면 아래에서 이의를 남겨 주세요.';
     return '<div class="card"><div class="amount-box"><div class="label">내가 낼 금액</div>' +
       '<div class="big">' + Number(mine.amount).toLocaleString('ko-KR') + '<small>원</small></div>' +
       '<div class="note">' + note + '</div></div></div>';
@@ -88,7 +88,7 @@
     if (pending) h += '<p class="hint" style="margin:4px 0 0">확정되면 ' + won(after) + '이 돼요.</p>';
     if (TM.isLow(after, st)) {
       h += '<div class="banner bad" style="margin:10px 0 0">' + (after < 0 ? '⚠ 잔액이 마이너스가 돼요. 지금 ' : (pending ? '이번 식사 뒤에는 ' : '') + '잔액이 얼마 안 남았어요' + (left !== null ? ' (식사 약 ' + left + '번 분)' : '') + '. ') + '<b>' +
-        won(st.topup || 50000) + '</b>을 모임통장에 충전해 주세요.' + (st.note ? '<br>' + esc(st.note) : '') + '</div>';
+        won(st.topup || 100000) + '</b>을 모임통장에 충전해 주세요.' + (st.note ? '<br>' + esc(st.note) : '') + '</div>';
     }
     return h + '</div>';
   }
@@ -132,14 +132,14 @@
   function viewClosed(m) {
     var mine = myCk(m);
     if (!mine) return identifyCard(m) + summaryCard(m);
-    var h = myAmountCard(m, mine) + balanceCard(m, mine);
+    var h = myAmountCard(m, mine) + summaryCard(m) + balanceCard(m, mine);
 
     if (mine.approval === 'approved') {
-      h += '<div class="banner ok"><b>✓ 승인했어요.</b> 다른 분들이 모두 승인하면 확정돼요.</div>' +
+      h += '<div class="banner ok"><b>✓ 확인했어요.</b> 이의가 없으면 그대로 확정돼요.</div>' +
         '<p class="footer-links" style="margin-top:-4px"><a href="#" data-act="dispute-open">금액에 문제가 있나요? 이의 남기기</a></p>';
     } else {
-      h += '<div class="card"><h2>금액을 확인해 주세요</h2><p class="hint" style="margin:0 0 12px">맞으면 승인, 이상하면 이의를 남겨주세요.</p>' +
-        '<div class="btn-row" style="margin-top:0"><button class="btn" data-act="approve">승인</button>' +
+      h += '<div class="card"><h2>내 몫을 확인해 주세요</h2><p class="hint" style="margin:0 0 12px">맞으면 따로 하실 일은 없어요. 이의가 없으면 자동으로 확정돼요. 확인했다는 표시를 남기려면 \'확인했어요\'를 눌러 주세요. 함께하지 않았거나 금액이 다르면 \'이의 있어요\'를 눌러 주세요.</p>' +
+        '<div class="btn-row" style="margin-top:0"><button class="btn" data-act="approve">확인했어요</button>' +
         '<button class="btn ghost" data-act="dispute-open">이의 있어요</button></div></div>';
     }
 
@@ -148,17 +148,17 @@
         '<textarea id="reason" maxlength="200" placeholder="예) 저는 중간에 먼저 갔어요 / 금액이 달라요">' + esc(UI.reason) + '</textarea>' +
         '<div class="btn-row"><button class="btn ghost" data-act="dispute-cancel">취소</button>' +
         '<button class="btn danger" data-act="dispute-send">이의 보내기</button></div>' +
-        '<p class="hint">이의가 접수되면 총무가 확인하고 금액을 고쳐서 다시 승인을 요청해요.</p></div>';
+        '<p class="hint">이의가 접수되면 총무가 확인하고 금액을 고쳐서 다시 확인을 요청해요.</p></div>';
     }
 
     h += '<p class="hint center" style="margin:-4px 0 14px">응답이 없어도 <b id="cd" data-t="' + esc(m.autoConfirmAt) + '">' +
       esc(TM.timeLeft(m.autoConfirmAt)) + '</b> 뒤에 자동 확정돼요.</p>';
-    return h + summaryCard(m) + notMeLink();
+    return h + notMeLink();
   }
 
   function viewDisputed(m) {
     var mine = myCk(m);
-    var h = '<div class="banner bad"><b>이의가 접수됐어요.</b> 총무가 확인해서 금액을 고치면 다시 승인 요청이 와요.</div>';
+    var h = '<div class="banner bad"><b>이의가 접수됐어요.</b> 총무가 확인해서 금액을 고치면 다시 확인 요청이 와요.</div>';
     if (mine && mine.approval === 'disputed') {
       h += '<div class="card"><h2>내가 남긴 이의</h2><p style="margin:0">“' + esc(mine.reason) + '”</p></div>';
     }
@@ -174,7 +174,7 @@
         m.checkins.map(function (c) { return '<span class="chip' + (c.name === S.me ? ' me' : '') + '">' + esc(c.name) + '</span>'; }).join('') + '</div></div>';
       return th;
     }
-    var how = m.confirmedBy === 'auto' ? '응답 기한이 지나 자동으로 확정됐어요.' : '모두 승인해서 확정됐어요.';
+    var how = m.confirmedBy === 'auto' ? '응답 기한이 지나 자동으로 확정됐어요.' : '모두 확인해서 확정됐어요.';
     var h = '<div class="banner ok"><b>✓ 확정됐어요.</b> ' + how + '</div>';
     if (mine) h += myAmountCard(m, mine) + balanceCard(m, mine);
     else h += identifyCard(m);
@@ -250,7 +250,7 @@
         if (S.meal && myNameIn(S.meal, name)) { S.me = name; TM.store.set('name', name); render(); }
       });
     } else if (a === 'approve') {
-      act(TM.post('respond', { mealId: mealId, name: S.me, decision: 'approve' }), '승인했어요.');
+      act(TM.post('respond', { mealId: mealId, name: S.me, decision: 'approve' }), '확인했어요.');
     } else if (a === 'dispute-open') {
       UI.disputeOpen = true; render();
     } else if (a === 'dispute-cancel') {

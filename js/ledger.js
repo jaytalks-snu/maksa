@@ -71,7 +71,7 @@
     var me = S.me && bal[S.me] ? bal[S.me] : null;
     var h = '<div class="card"><h2>모임통장 잔액 <span class="count">합계 ' + won(total) + '</span></h2>';
     if (me && TM.isLow(TM.proj(me), st)) {
-      h += '<div class="banner bad">내 잔액이 ' + (TM.proj(me) < 0 ? '마이너스예요.' : '얼마 안 남았어요.') + '  <b>' + won(st.topup || 50000) + '</b>을 충전해 주세요.' + (st.note ? '<br>' + esc(st.note) : '') + '</div>';
+      h += '<div class="banner bad">내 잔액이 ' + (TM.proj(me) < 0 ? '마이너스예요.' : '얼마 안 남았어요.') + '  <b>' + won(st.topup || 100000) + '</b>을 충전해 주세요.' + (st.note ? '<br>' + esc(st.note) : '') + '</div>';
     }
     var lowCount = rows.filter(function (n) { return d.members.indexOf(n) >= 0 && TM.isLow(TM.proj(bal[n]), st); }).length;
     h += '<label class="check" style="display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:14px"><input type="checkbox" id="only-low"' + (S.onlyLow ? ' checked' : '') + ' style="width:auto;margin:0"> 충전이 필요한 사람만 보기 (' + lowCount + '명)</label>';
