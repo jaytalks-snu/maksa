@@ -101,7 +101,7 @@
 
   function render() {
     var d = S.data;
-    document.getElementById('group').textContent = d.group || '식사 정산';
+    document.getElementById('group').textContent = d.group || '막사정산';
     var h = '';
 
     var pending = d.meals.filter(function (m) { return m.status === 'open' || m.status === 'closed' || m.status === 'disputed'; });

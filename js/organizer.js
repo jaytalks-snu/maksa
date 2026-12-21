@@ -261,7 +261,7 @@
   function lowMessage() {
     var st = S.data.settings || {};
     var lines = lowNames().map(function (r) { return '- ' + r.name + ' (예상 잔액 ' + won(TM.proj(r.b)) + ')'; });
-    return '[' + (S.data.group || '식사 정산') + '] 모임통장 충전이 필요해요\n' + lines.join('\n') + '\n\n' +
+    return '[' + (S.data.group || '막사정산') + '] 모임통장 충전이 필요해요\n' + lines.join('\n') + '\n\n' +
       won(st.topup || 100000) + '씩 충전해 주세요.' + (st.note ? '\n' + st.note : '');
   }
 
@@ -282,7 +282,7 @@
   // 충전이 필요한 한 사람에게 보낼 개인 문구
   function nudgeMessage(name) {
     var st = S.data.settings || {}, b = (S.data.balances || {})[name], p = TM.proj(b);
-    return '[' + (S.data.group || '식사 정산') + '] ' + name + '님, 모임통장 ' + (p < 0 ? '잔액이 마이너스(' + won(p) + ')예요.' : '예상 잔액이 ' + won(p) + '이에요.') +
+    return '[' + (S.data.group || '막사정산') + '] ' + name + '님, 모임통장 ' + (p < 0 ? '잔액이 마이너스(' + won(p) + ')예요.' : '예상 잔액이 ' + won(p) + '이에요.') +
       ' 다음 식사 전에 ' + won(st.topup || 100000) + '을 충전해 주세요.' + (st.note ? '\n' + st.note : '');
   }
 
@@ -641,7 +641,7 @@
       return;
     }
     topLinks.innerHTML = '<a href="' + esc(TM.pageUrl('ledger.html')) + '">장부</a><button data-act="logout">나가기</button>';
-    if (S.data) document.getElementById('group').textContent = S.data.group || '식사 정산';
+    if (S.data) document.getElementById('group').textContent = S.data.group || '막사정산';
 
     var m = active();
     document.getElementById('title').textContent = S.mode === 'meal' && m ? TM.fmtDate(m.date) + ' 식사' : '총무 페이지';

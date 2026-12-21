@@ -185,7 +185,7 @@
   function render() {
     var m = S.meal;
     if (!m) return;
-    document.getElementById('group').textContent = S.group || '식사 정산';
+    document.getElementById('group').textContent = S.group || '막사정산';
     document.getElementById('title').textContent = TM.fmtDate(m.date) + ' 식사';
     document.getElementById('sub').textContent = [m.place, m.memo].filter(Boolean).join(' · ');
     document.title = TM.fmtDate(m.date) + ' 식사';
