@@ -394,9 +394,16 @@
     var h = '<div class="card" id="c-pay"><h2>입금 확인 <span class="count">' + (pend.length ? pend.length + '건 대기' : '후원금 ' + won(fund.balance)) + '</span></h2>';
     if (pend.length) {
       h += '<p class="hint" style="margin:0 0 8px">회원이 송금했다고 기록한 건이에요. 토스에서 입금된 것을 확인하고 눌러 주세요. 금액이 다르면 고쳐서 확인하세요. 충전은 잔액에 바로 기록되고, 후원은 그 뒤에 시작하는 식사부터 자동으로 먼저 쓰여요.</p><ul class="list">' + pend.map(function (x) {
-        return '<li style="display:block"><div class="stat-line" style="align-items:center"><div class="who">' + esc(x.name) + ' <span class="tag">' + esc(x.type) + '</span>' +
-          '<div class="hint" style="margin:0;font-weight:400">' + esc(TM.fmtDate(x.date)) + (x.reason ? ' · ' + esc(x.reason) : '') + '</div></div>' +
-          '<input type="tel" inputmode="numeric" id="don-amt-' + esc(x.id) + '" value="' + esc(String(x.amount)) + '" aria-label="입금된 금액(원)" style="width:116px;text-align:right"></div>' +
+        var when = ''; try { var dt = new Date(x.recordedAt); if (isFinite(dt)) when = (dt.getMonth() + 1) + '/' + dt.getDate() + ' ' + ('0' + dt.getHours()).slice(-2) + ':' + ('0' + dt.getMinutes()).slice(-2); } catch (e) { when = ''; }
+        return '<li style="display:block" data-pid="' + esc(x.id) + '" data-name="' + esc(x.name) + '" data-amt="' + esc(String(x.amount)) + '">' +
+          '<div class="sbs"><div class="sbs-col"><div class="sbs-h">회원 신청</div>' +
+          '<div><b>' + esc(x.name) + '</b> <span class="tag">' + esc(x.type) + '</span></div>' +
+          '<div class="amt-big">' + won(x.amount) + '</div>' +
+          '<div class="hint" style="margin:0;font-weight:400">' + esc(when || TM.fmtDate(x.date)) + ' 신청' + (x.reason ? '<br>' + esc(x.reason) : '') + '</div></div>' +
+          '<div class="sbs-col"><div class="sbs-h">토스에서 확인한 것</div>' +
+          '<label class="field" for="don-dep-' + esc(x.id) + '" style="margin-top:0">입금자 이름</label><input type="text" id="don-dep-' + esc(x.id) + '" value="' + esc(x.name) + '" maxlength="20">' +
+          '<label class="field" for="don-amt-' + esc(x.id) + '">입금된 금액 (원)</label><input type="tel" inputmode="numeric" id="don-amt-' + esc(x.id) + '" value="' + esc(String(x.amount)) + '"></div></div>' +
+          '<div class="hint" id="don-diff-' + esc(x.id) + '" style="margin:6px 0 0">오른쪽을 토스 내역과 맞춰 보세요. 신청과 같게 채워 두었어요.</div>' +
           '<div class="row-act"><button class="btn sm" data-act="don-ok" data-id="' + esc(x.id) + '">입금 확인</button>' +
           '<button class="btn ghost sm" data-act="don-no" data-id="' + esc(x.id) + '">거절</button></div></li>';
       }).join('') + '</ul>';
@@ -1322,7 +1329,8 @@
       case 'don-ok':
         var dinp = document.getElementById('don-amt-' + b.getAttribute('data-id')), damt = dinp ? parseInt(dinp.value.replace(/[^\d]/g, '') || '0', 10) : 0;
         if (dinp && !(damt >= 1000)) { TM.toast('입금된 금액을 1,000원 이상으로 입력해 주세요.', true); return; }
-        run(pinPost('confirmDonation', { id: b.getAttribute('data-id'), amount: damt || undefined, by: isPayer() ? (TM.store.get('name') || '') : '' }), '입금을 확인했어요.', { label: '확인 중…' });
+        var ddep = document.getElementById('don-dep-' + b.getAttribute('data-id'));
+        run(pinPost('confirmDonation', { id: b.getAttribute('data-id'), amount: damt || undefined, depositor: ddep ? ddep.value : '', by: isPayer() ? (TM.store.get('name') || '') : '' }), '입금을 확인했어요.', { label: '확인 중…' });
         break;
       case 'don-no':
         if (!confirm('입금이 확인되지 않은 신청으로 보고 거절할까요?')) return;
@@ -1440,6 +1448,23 @@
     }
   });
 
+  // 입금 확인: 토스에서 본 내용이 신청과 다르면 바로 알려 줘요
+  function refreshDonDiff(e) {
+    var id = (e.target.id || '').replace(/^don-(amt|dep)-/, '');
+    if (!id || id === e.target.id) return;
+    var li = e.target.closest('li'), out = document.getElementById('don-diff-' + id);
+    if (!li || !out) return;
+    var reqName = li.getAttribute('data-name'), reqAmt = Number(li.getAttribute('data-amt'));
+    var a = document.getElementById('don-amt-' + id), n = document.getElementById('don-dep-' + id);
+    var amt = parseInt((a.value || '').replace(/[^\d]/g, '') || '0', 10), dep = (n.value || '').trim();
+    var diffs = [];
+    if (amt !== reqAmt) diffs.push('금액 ' + won(reqAmt) + ' → ' + won(amt));
+    if (dep && dep !== reqName) diffs.push('입금자 ' + reqName + ' → ' + dep);
+    out.className = 'banner ' + (diffs.length ? 'warn' : '') + ' hint';
+    out.style.margin = '6px 0 0';
+    out.textContent = diffs.length ? '신청과 달라요: ' + diffs.join(' · ') + ' (이대로 확인하면 기록에 남아요)' : '오른쪽을 토스 내역과 맞춰 보세요. 신청과 같게 채워 두었어요.';
+  }
+  app.addEventListener('input', refreshDonDiff);
   app.addEventListener('input', function (e) {
     var t = e.target;
     if (t.id === 'total') {
