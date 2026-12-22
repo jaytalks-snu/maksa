@@ -385,7 +385,7 @@
   // 홈 화면 앱은 닫아도 메모리에 남아 옛 화면을 그대로 보여줄 때가 있어요. 앱을 열거나 다시 켤 때마다 version.json 을 확인해서,
   // 지금 화면과 다르면 "새 버전이 있어요" 안내를 띄워요. 입력 중인 내용이 사라지지 않도록 저절로 새로고침하지는 않아요.
   // 업데이트할 때마다 version.json 의 v 와 아래 숫자를 같은 값으로 올려요.
-  TM.VERSION = '80';
+  TM.VERSION = '82';
   var lastCheck = 0;
   TM.checkVersion = function (force) {
     if (typeof document === 'undefined' || typeof fetch !== 'function') return Promise.resolve(false);
@@ -396,6 +396,8 @@
     return fetch(url, { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (j) {
       var v = j && j.v ? String(j.v) : '';
       if (!v || v === TM.VERSION || document.getElementById('tm-update')) return false;
+      // 입력 중이거나 쓰던 내용이 없으면 안내 없이 바로 새로고침해요. (같은 버전으로는 한 번만 시도해서 반복되지 않게 해요)
+      if (canAutoReload() && TM.autoReload(v)) return true;
       var bar = document.createElement('div');
       bar.id = 'tm-update';
       bar.className = 'upd';
@@ -410,6 +412,24 @@
       document.body.appendChild(bar);
       return true;
     }).catch(function () { return false; });
+  };
+  function canAutoReload() {
+    try {
+      var ae = document.activeElement;
+      if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return false;
+      var fields = document.querySelectorAll('textarea, input[type=text], input[type=tel], input[type=email], input[type=number], input[type=password], input:not([type])');
+      for (var i = 0; i < fields.length; i++) if (fields[i].value && fields[i].type !== 'hidden') return false; // 쓰던 내용이 있으면 안내만 해요
+      if (document.querySelector('.busy-btn, .inst-guide')) return false; // 처리 중이거나 안내창을 보는 중이면 기다려요
+    } catch (e) { return false; }
+    return true;
+  }
+  TM.autoReload = function (v) {
+    try {
+      if (sessionStorage.getItem('tm_autoReloaded') === v) return false; // 이미 한 번 시도했으면 안내만
+      sessionStorage.setItem('tm_autoReloaded', v);
+    } catch (e) { return false; }
+    TM.reloadFresh();
+    return true;
   };
   // 낡은 임시 저장분을 비우고 새로 불러와요
   TM.reloadFresh = function () {

@@ -663,7 +663,9 @@
         (notReg.length ? ' · 아직: ' + notReg.map(esc).join(', ') : ' ✓') + '</p>' : '') +
       (d.members.length
         ? '<div class="chips">' + d.members.map(function (n) {
+            var cph = smsPhone(n);
             return '<span class="chip' + (UI.reachName === n ? ' on' : '') + '"><button data-act="reach" data-name="' + esc(n) + '" aria-label="' + esc(n) + ' 연락하기" aria-expanded="' + (UI.reachName === n) + '">' + esc(n) + '</button>' +
+              (cph ? '<a href="sms:' + esc(cph) + '" title="문자 보내기" aria-label="' + esc(n) + ' 문자 보내기">💬</a><a href="tel:' + esc(cph) + '" title="전화 걸기" aria-label="' + esc(n) + ' 전화 걸기">📞</a>' : '') +
               (isAdmin() && mailOn[n] ? '<button data-act="test-mail" data-name="' + esc(n) + '" title="알림 메일 테스트" aria-label="' + esc(n) + ' 알림 메일 테스트">✉</button>' : '') +
               (isAdmin() ? '<button data-act="rm-member" data-name="' + esc(n) + '" aria-label="' + esc(n) + ' 빼기">✕</button>' : '') + '</span>';
           }).join('') + '</div>' + reachPanel()
