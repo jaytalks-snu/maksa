@@ -177,9 +177,10 @@
   });
 
   function start() {
-    app.innerHTML = '<div class="loading"><div class="spinner"></div>불러오는 중…</div>';
+    var cd = TM.ledgerCache.get();
+    if (cd && !S.data) { S.data = cd; render(); } else app.innerHTML = '<div class="loading"><div class="spinner"></div>불러오는 중…</div>';
     TM.get('ledger').then(function (d) {
-      S.data = d;
+      S.data = d; TM.ledgerCache.set(d);
       render();
     }).catch(function (err) {
       app.innerHTML = '<div class="card center"><div class="banner bad">' + esc(err.message) + '</div><button class="btn ghost" id="retry">다시 시도</button></div>' +

@@ -38,6 +38,12 @@
     return request(apiUrl() + '?' + q.toString());
   };
 
+  // 속도: 마지막으로 받은 장부를 이 폰에 저장해 두었다가 다음에 열 때 먼저 보여 줘요. (새 내용은 뒤에서 받아 바꿔요)
+  TM.ledgerCache = {
+    get: function () { try { var t = localStorage.getItem('tm_ledgerCache'); return t ? JSON.parse(t) : null; } catch (e) { return null; } },
+    set: function (d) { try { localStorage.setItem('tm_ledgerCache', JSON.stringify(d)); } catch (e) { /* 저장 공간이 없으면 그냥 건너뛰어요 */ } }
+  };
+
   // text/plain 으로 보내면 브라우저가 사전 요청(CORS preflight)을 하지 않아 Apps Script에서 잘 동작해요.
   TM.post = function (action, body) {
     return request(apiUrl(), {
@@ -379,7 +385,7 @@
   // 홈 화면 앱은 닫아도 메모리에 남아 옛 화면을 그대로 보여줄 때가 있어요. 앱을 열거나 다시 켤 때마다 version.json 을 확인해서,
   // 지금 화면과 다르면 "새 버전이 있어요" 안내를 띄워요. 입력 중인 내용이 사라지지 않도록 저절로 새로고침하지는 않아요.
   // 업데이트할 때마다 version.json 의 v 와 아래 숫자를 같은 값으로 올려요.
-  TM.VERSION = '79';
+  TM.VERSION = '80';
   var lastCheck = 0;
   TM.checkVersion = function (force) {
     if (typeof document === 'undefined' || typeof fetch !== 'function') return Promise.resolve(false);

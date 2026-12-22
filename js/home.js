@@ -495,15 +495,20 @@
       return;
     }
     setRest(true);
-    el.innerHTML = noticeCard(d) + meCard(d, me) + donPromptCard(d, me) + orgCard(d, me) + topupCard(d, me) + donateCard(d, me) + histCard(d, me) + contactCard(d, me);
+    el.innerHTML = (S.stale ? '<p class="hint" style="margin:0 0 6px;text-align:center">최신 내용으로 바꾸는 중…</p>' : '') + noticeCard(d) + meCard(d, me) + donPromptCard(d, me) + orgCard(d, me) + topupCard(d, me) + donateCard(d, me) + histCard(d, me) + contactCard(d, me);
   }
 
   function load() {
     if (S.busy) return Promise.resolve();
     S.busy = true;
     var p;
+    if (!S.data) {
+      // 지난번에 받은 장부가 있으면 먼저 보여 주고, 최신 내용은 뒤에서 받아 바꿔요. (이 폰에 이름이 있고 명단에 있을 때만)
+      var cd = TM.ledgerCache.get(), cme = TM.store.get('name');
+      if (cd && cme && (cd.members || []).indexOf(cme) >= 0) { S.data = cd; S.stale = true; render(); }
+    }
     try { p = TM.get('ledger'); } catch (e) { p = Promise.reject(e); }
-    return p.then(function (d) { S.data = d; S.err = ''; })
+    return p.then(function (d) { S.data = d; S.err = ''; S.stale = false; TM.ledgerCache.set(d); })
       .catch(function (e) { if (!S.data) S.err = e.message || '불러오지 못했어요.'; })
       .then(function () {
         S.busy = false;
