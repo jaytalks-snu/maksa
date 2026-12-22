@@ -350,7 +350,7 @@
       o.id = 'tm-qr'; o.className = 'inst-guide'; o.setAttribute('role', 'dialog'); o.setAttribute('aria-label', '앱 설치 QR');
       var safe = url.replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; });
       o.innerHTML = '<div class="box" style="text-align:center">' +
-        '<h3>앱 설치 QR</h3>' +
+        '<h3>새로 오신 분께 앱 알려주기</h3>' +
         (svg ? '<div class="qr-box" id="qr-box">' + svg + '</div>' : '<p class="hint" style="margin:0 0 8px">QR을 만들 수 없어요. 아래 주소를 복사해서 보내 주세요.</p>') +
         '<p style="margin:0 0 2px;font-size:17px;font-weight:800">폰 카메라로 이 QR을 찍어 주세요</p>' +
         '<p class="hint" style="margin:0">열린 화면에서 <b>이름을 고르고 참여</b>한 뒤, <b>홈 화면에 추가</b>하면 앱처럼 쓸 수 있어요. (아이폰은 첫 화면의 <b>그림으로 보기</b>를 눌러 보세요.)</p>' +
@@ -379,7 +379,7 @@
   // 홈 화면 앱은 닫아도 메모리에 남아 옛 화면을 그대로 보여줄 때가 있어요. 앱을 열거나 다시 켤 때마다 version.json 을 확인해서,
   // 지금 화면과 다르면 "새 버전이 있어요" 안내를 띄워요. 입력 중인 내용이 사라지지 않도록 저절로 새로고침하지는 않아요.
   // 업데이트할 때마다 version.json 의 v 와 아래 숫자를 같은 값으로 올려요.
-  TM.VERSION = '75';
+  TM.VERSION = '79';
   var lastCheck = 0;
   TM.checkVersion = function (force) {
     if (typeof document === 'undefined' || typeof fetch !== 'function') return Promise.resolve(false);

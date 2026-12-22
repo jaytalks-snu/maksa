@@ -51,11 +51,6 @@
   // 이메일·휴대폰 번호 등록 신청. 승인 전에는 저장되지 않고, 이미 등록된 사람은 바꿀 수 없어요.
   function isLocked(d, me) { return !!(me && d && d.contact && d.contact[me] === 'ok'); }
 
-  // 처음 오신 분께 앱을 알려 줄 때 누구나 쓸 수 있도록 홈 맨 아래에 둬요. 누르면 지금 화면 위에 QR 창이 떠요.
-  function qrLink() {
-    return '<p class="footer-links" style="margin:4px 0 0;text-align:center"><a href="qr.html" data-qr>새로 오신 분께 앱 알려주기 (QR)</a></p>';
-  }
-
   function contactCard(d, me) {
     if (!d.contact) return ''; // 서버가 아직 새 버전이 아니면 이 기능은 숨겨요
     var st = d.contact[me] || '';
@@ -188,6 +183,45 @@
   }
   function histClose() { return '<p class="footer-links" style="margin:10px 0 0"><a href="#" data-act="hist-close">접기</a></p>'; }
 
+  // ───────── 공지 ─────────
+  // 관리자·결제 담당이 올린 공지 한 건을 앱 홈 맨 위에 보여요. 표시 기간이 지나거나 내리면 서버가 알아서 빼요.
+  function noticeCard(d) {
+    var n = d.notice;
+    if (!n || !n.text) return '';
+    return '<div class="card notice"><div class="tx"><span class="ic" aria-hidden="true">' + (n.kind === '카드' ? '💳' : '📣') + '</span><b>' + esc(n.text) + '</b></div>' +
+      '<div class="meta">' + esc(TM.fmtDate(String(n.postedAt).slice(0, 10))) + (n.by ? ' · ' + esc(n.by) : '') + '</div></div>';
+  }
+
+  // ───────── 훈훈한 소식 ─────────
+  // 최근 2주 안에 누가 쐈거나 후원한 일을 한 줄씩 알려요(최대 3줄, 금액은 보여 주지 않아요). 소식마다 ×로 닫으면 이 폰에서는 다시 안 보여요.
+  function newsHidden() { try { var a = JSON.parse(TM.store.get('newsHide') || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+  function newsItems(d) {
+    var t = new Date(); t.setDate(t.getDate() - 14);
+    var p2 = function (x) { return String(x).padStart(2, '0'); };
+    var cut = t.getFullYear() + '-' + p2(t.getMonth() + 1) + '-' + p2(t.getDate());
+    var hid = newsHidden(), out = [];
+    (d.meals || []).forEach(function (m) {
+      if (m.status !== 'confirmed' || !m.treater || !(m.treat > 0 || m.treatAll) || String(m.date) < cut) return;
+      out.push({ id: 'm:' + m.id, date: String(m.date), at: String(m.confirmedAt || ''), icon: '🎉',
+        text: esc(m.treater) + '님이 ' + esc(TM.fmtDate(m.date)) + (m.place ? ' ' + esc(m.place) : '') + ' 식사' + (m.treatAll ? '를' : '비 일부를') + ' 쐈어요' });
+    });
+    (d.donations || []).forEach(function (x) {
+      if (x.status !== 'confirmed' || String(x.date) < cut) return;
+      out.push({ id: 'd:' + x.id, date: String(x.date), at: String(x.confirmedAt || ''), icon: '💚',
+        text: esc(x.name) + '님이 후원해 주셨어요' + (x.thanks ? ' · ' + esc(x.thanks) + '님께 고마워요' : x.reason ? ' · ' + esc(x.reason) : '') });
+    });
+    return out.filter(function (i) { return hid.indexOf(i.id) < 0; })
+      .sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : a.at < b.at ? 1 : a.at > b.at ? -1 : 0; })
+      .slice(0, 3);
+  }
+  function newsCard(d) {
+    var list = newsItems(d);
+    if (!list.length) return '';
+    return '<div class="card news-card"><h2>훈훈한 소식</h2><ul class="list">' + list.map(function (i) {
+      return '<li><span class="ic" aria-hidden="true">' + i.icon + '</span><span class="tx">' + i.text + '</span><button class="x" data-act="news-x" data-id="' + esc(i.id) + '" aria-label="이 소식 닫기">×</button></li>';
+    }).join('') + '</ul></div>';
+  }
+
   function meCard(d, me) {
     var st = d.settings || {};
     var b = (d.balances || {})[me] || { balance: 0, projected: 0, pending: 0 };
@@ -208,7 +242,8 @@
             '<div class="right"><a class="btn sm" style="text-decoration:none" href="' + esc(TM.pageUrl('checkin.html', 'm=' + encodeURIComponent(m.id))) + '">확인하기</a></div></li>';
         }).join('') + '</ul></div></div>';
     }
-    h += '<div class="card"><h2>내 현황 <span class="count">' + esc(me) + '</span></h2>';
+    h += newsCard(d); // 확인할 식사 알림 바로 아래, 내 현황 위
+    h += '<div class="card"><div class="me-head"><h2>내 현황 <span class="count">' + esc(me) + '</span></h2><a class="qr-link" href="qr.html" data-qr>앱 알려주기 (QR)</a></div>';
     h += '<div class="stat-line"><div class="who" style="font-weight:700">모임통장 내 잔액</div>' +
       '<div class="right"><span class="amt"' + (b.balance < 0 ? ' style="color:var(--bad)"' : '') + '>' + won(b.balance) + '</span></div></div>';
     if (b.pending) {
@@ -460,7 +495,7 @@
       return;
     }
     setRest(true);
-    el.innerHTML = meCard(d, me) + donPromptCard(d, me) + orgCard(d, me) + topupCard(d, me) + donateCard(d, me) + histCard(d, me) + contactCard(d, me) + qrLink();
+    el.innerHTML = noticeCard(d) + meCard(d, me) + donPromptCard(d, me) + orgCard(d, me) + topupCard(d, me) + donateCard(d, me) + histCard(d, me) + contactCard(d, me);
   }
 
   function load() {
@@ -483,6 +518,13 @@
     if (!b) return;
     e.preventDefault();
     var act = b.getAttribute('data-act');
+    if (act === 'news-x') {
+      var nid = b.getAttribute('data-id'), nh = newsHidden();
+      if (nh.indexOf(nid) < 0) nh.push(nid);
+      TM.store.set('newsHide', JSON.stringify(nh.slice(-60)));
+      render();
+      return;
+    }
     if (act === 'gate-enter') {
       var v = S.gateName;
       if (!v) { TM.toast('이름을 골라주세요.', true); return; }

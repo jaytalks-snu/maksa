@@ -17,6 +17,7 @@
     dirty: false
   };
   var UI = {
+    ntc: { text: '', days: 7, holder: '' },
     newMeal: { date: TM.todayYmd(), place: '', memo: '', organizer: '' },
     total: '',
     treater: '',
@@ -88,7 +89,7 @@
           return '<li style="display:block"><div class="stat-line" style="align-items:center"><div class="who">' + esc(x.name) +
             '<div class="hint" style="margin:0;font-weight:400">예상 잔액 ' + won(x.proj) + ' · 이번 ' + won(x.amount) + ' → 최소 ' + won(a.min) + ' 필요 · 권장 ' + won(a.rec) + '</div></div>' +
             (asked ? '<span class="badge">송금 신청 ' + won(asked.amount) + ' · 입금 확인 대기</span>' : '') + '</div>' +
-            '<div class="row-act">' + (phn ? '<button class="btn ghost sm" data-act="hs-sms" data-id="' + esc(m.id) + '" data-i="' + i + '">문자</button><button class="btn ghost sm" data-act="call" data-name="' + esc(x.name) + '">전화</button>' : '') + mailBtn(x.name, 'hs', m.id, i) +
+            '<div class="row-act">' + (phn ? '<button class="btn sm" data-act="hs-sms" data-id="' + esc(m.id) + '" data-i="' + i + '">문자</button><button class="btn ghost sm" data-act="call" data-name="' + esc(x.name) + '">전화</button>' : '') + mailBtn(x.name, 'hs', m.id, i) +
             '<button class="btn sm" data-act="hs-nudge" data-id="' + esc(m.id) + '" data-i="' + i + '">' + (asked ? '다시 요청하기' : '독촉 보내기') + '</button></div></li>';
         }).join('') + '</ul>' + (hs.length > 1 ? '<div class="btn-row"><button class="btn ghost" data-act="hs-nudge-all" data-id="' + esc(m.id) + '">모두에게 한 번에 보내기</button></div>' : '') + '</div>';
       }
@@ -118,7 +119,7 @@
       list.map(function (m) {
         var d = daysSince(m.date), ph = isAdmin() && m.organizer ? smsPhone(m.organizer) : '';
         var acts = isAdmin() ? '<div><button class="btn ghost sm" style="margin-top:6px" data-act="late-nudge" data-id="' + esc(m.id) + '">총무에게 재촉</button>' +
-          (ph ? '<button class="btn ghost sm" style="margin:6px 0 0 6px" data-act="late-sms" data-id="' + esc(m.id) + '">문자</button><button class="btn ghost sm" style="margin:6px 0 0 6px" data-act="call" data-name="' + esc(m.organizer) + '">전화</button>' : '') +
+          (ph ? '<button class="btn sm" style="margin:6px 0 0 6px" data-act="late-sms" data-id="' + esc(m.id) + '">문자</button><button class="btn ghost sm" style="margin:6px 0 0 6px" data-act="call" data-name="' + esc(m.organizer) + '">전화</button>' : '') +
           (m.organizer ? mailBtn(m.organizer, 'late', m.id).replace('class="btn ghost sm"', 'class="btn ghost sm" style="margin:6px 0 0 6px"') : '') + '</div>' : '';
         var shortBox = heldBox(m);
         return '<li style="display:block"><div class="stat-line" style="align-items:center;cursor:pointer" data-act="open-meal" data-id="' + esc(m.id) + '"><div class="who">' + esc(TM.fmtDate(m.date)) +
@@ -153,12 +154,24 @@
     return (S.contacts || []).filter(function (c) { return c.state === 'pending'; });
   }
 
+  function reachKey(d) {
+    return (d.meals || []).filter(function (m) { return m.status === 'open' || m.status === 'closed' || m.status === 'disputed'; })
+      .map(function (m) { return m.id + ':' + (m.checkins || []).map(function (c) { return c.name; }).sort().join(','); }).join('|');
+  }
+
   function load(opts) {
     var wantContacts = !(opts && opts.contacts === false) || !S.contacts;
     return Promise.all([opts && opts.ledger ? opts.ledger : TM.get('ledger'), wantContacts ? loadContacts() : Promise.resolve()]).then(function (arr) {
       var d = arr[0];
       var firstLoad = !S.data;
       S.data = d;
+      // 총무가 받는 연락처는 '처리 중 식사 참석자' 범위라서, 새 식사가 확인 요청되거나 참석자가 바뀌면 다시 받아와요.
+      var rk = reachKey(d);
+      if (S.phonesKey === undefined) S.phonesKey = rk;
+      else if (rk !== S.phonesKey && S.pin && !isAdmin() && !isPayer()) {
+        S.phonesKey = rk; S.phones = null;
+        loadContacts().then(function () { if (!isEditing()) render(); });
+      }
       if (firstLoad) {
         var un = unfinished();
         var saved = TM.store.get('active');
@@ -249,8 +262,12 @@
   function approvalList(m) {
     var rows = m.checkins.map(function (c) {
       var reason = c.approval === 'disputed' && c.reason ? '<div class="reason">“' + esc(c.reason) + '”</div>' : '';
+      // 아직 확인하지 않은 분께는 카톡 등(공유 창) · 문자 · 전화 · 메일 버튼으로 한 사람씩 알릴 수 있어요. 문자와 메일은 문구가 미리 채워져요.
       var ask = m.status === 'closed' && c.approval === 'pending'
-        ? '<div><button class="btn ghost sm" style="margin-top:6px" data-act="ask-approve" data-name="' + esc(c.name) + '">확인 요청 보내기</button></div>' : '';
+        ? '<div class="row-act" style="margin-top:6px">' +
+          (smsPhone(c.name) ? '<button class="btn sm" data-act="ask-sms" data-name="' + esc(c.name) + '">문자</button><button class="btn ghost sm" data-act="call" data-name="' + esc(c.name) + '">전화</button>' : '') +
+          mailBtn(c.name, 'ask', m.id) +
+          '<button class="btn ghost sm" data-act="ask-approve" data-name="' + esc(c.name) + '">' + (smsPhone(c.name) ? '카톡 등으로' : '확인 요청 보내기') + '</button></div>' : '';
       return '<li style="display:block"><div class="stat-line" style="align-items:center"><div class="who">' + esc(c.name) + (c.by === '총무' ? ' <span class="proxy">총무가 체크인</span>' : '') + reason + '</div><div class="right"><span class="amt">' +
         won(c.amount) + '</span>' + TM.approvalBadge(c.approval) + '</div></div>' + ask + '</li>';
     }).join('');
@@ -335,7 +352,7 @@
     var ph = smsPhone(n), ml = mailOf(n);
     var h = '<div class="reach" style="margin:8px 0 0"><div class="hint" style="margin:0 0 6px"><b>' + esc(n) + '</b>님께 연락하기' + (ph ? ' · ' + esc(ph.replace(/^(\d{3})(\d{3,4})(\d{4})$/, '$1-$2-$3')) : '') + '</div>';
     if (ph || ml) {
-      h += '<div class="btn-row">' + (ph ? '<a class="btn ghost" href="tel:' + esc(ph) + '">전화</a><a class="btn ghost" href="sms:' + esc(ph) + '">문자</a>' : '') + (ml ? '<a class="btn ghost" href="mailto:' + esc(ml) + '">메일</a>' : '') + '</div>';
+      h += '<div class="btn-row">' + (ph ? '<a class="btn" href="sms:' + esc(ph) + '">문자 (추천)</a><a class="btn ghost" href="tel:' + esc(ph) + '">전화</a>' : '') + (ml ? '<a class="btn ghost" href="mailto:' + esc(ml) + '">메일</a>' : '') + '</div>';
     } else {
       h += '<p class="hint" style="margin:0">' + (S.reachScope === 'limited' ? '총무는 지금 처리 중인 식사 참석자와 충전이 필요한 분의 연락처만 볼 수 있어요.' : '등록된 연락처가 없어요. 아직 가입 전이거나 연락처를 넣지 않은 분이에요.') + '</p>';
     }
@@ -359,7 +376,7 @@
         var left = TM.mealsLeft(TM.proj(r.b), st);
         var badge = isLow ? '<span class="badge bad">' + (TM.proj(r.b) < 0 ? '마이너스' + (r.b.negDays ? ' ' + r.b.negDays + '일째' : '') : '충전 필요') + (left !== null ? ' · ' + left + '회분' : '') + '</span>' : '';
         var acts = badge + (fresh ? '<span class="tag">아직 시작 안 함</span>' : '') +
-          (isLow && smsPhone(r.name) ? '<button class="btn ghost sm" data-act="nudge-sms" data-name="' + esc(r.name) + '">문자로 보내기</button><button class="btn ghost sm" data-act="call" data-name="' + esc(r.name) + '">전화</button>' : '') +
+          (isLow && smsPhone(r.name) ? '<button class="btn sm" data-act="nudge-sms" data-name="' + esc(r.name) + '">문자로 보내기</button><button class="btn ghost sm" data-act="call" data-name="' + esc(r.name) + '">전화</button>' : '') +
           (isLow ? mailBtn(r.name, 'nudge') : '') +
           (isLow ? '<button class="btn ghost sm" data-act="nudge" data-name="' + esc(r.name) + '">' + (smsPhone(r.name) ? '카톡 등으로' : '독촉 보내기') + '</button>' : '') +
           (canTopup() ? '<button class="btn ghost sm" data-act="fill-topup" data-name="' + esc(r.name) + '">충전</button>' : '') +
@@ -507,7 +524,7 @@
         var ph = smsPhone(x.name);
         return '<li style="display:block"><div class="stat-line" style="align-items:center"><div class="who">' + esc(x.name) +
           '<div class="hint" style="margin:0;font-weight:400">예상 잔액 ' + won(x.proj) + ' · 이번 ' + won(x.amount) + ' → 최소 ' + won(blockAmounts(x).min) + ' 필요 · 권장 ' + won(blockAmounts(x).rec) + '</div></div>' +
-          '<div class="right">' + (ph ? '<button class="btn ghost sm" data-act="block-sms" data-i="' + i + '">문자</button><button class="btn ghost sm" data-act="call" data-name="' + esc(x.name) + '">전화</button>' : '') + mailBtn(x.name, 'block', '', i) +
+          '<div class="right">' + (ph ? '<button class="btn sm" data-act="block-sms" data-i="' + i + '">문자</button><button class="btn ghost sm" data-act="call" data-name="' + esc(x.name) + '">전화</button>' : '') + mailBtn(x.name, 'block', '', i) +
           '<button class="btn sm" data-act="block-nudge" data-i="' + i + '">지금 넣어달라고 보내기</button></div></div></li>';
       }).join('') + '</ul>' +
       (items.length > 1 ? '<div class="btn-row"><button class="btn ghost" data-act="block-nudge-all">모두에게 한 번에 보내기</button></div>' : '') +
@@ -570,12 +587,36 @@
     return '<details class="opt fold" id="bal-box"' + (UI.balOpen ? ' open' : '') + '><summary>모임통장 잔액 · 충전 기록 <span class="count">장부 합계 ' + won(total) + '</span></summary>' + inner + '</details>';
   }
 
+  // ───────── 공지 (관리자·결제 담당) ─────────
+  // 앱 홈 맨 위에 한 건만 보여요. 카드를 맡길 때처럼 단톡방에서 흘러가면 곤란한 운영 정보를 남기는 곳이에요.
+  var NTC_DAYS = [[1, '1일'], [3, '3일'], [7, '7일'], [0, '계속']];
+  function ntcCard() {
+    if (!canTopup()) return '';
+    var d = S.data, n = d.notice, f = UI.ntc;
+    var h = '<details class="opt fold" id="ntc-box"' + (UI.ntcOpen || n ? ' open' : '') + '><summary>공지 · 카드 맡김' + (n ? ' <span class="count">보이는 중</span>' : '') + '</summary><div class="card">';
+    if (n) {
+      h += '<div class="banner ok" style="margin:0 0 8px"><b>' + (n.kind === '카드' ? '💳 ' : '📣 ') + esc(n.text) + '</b><div class="hint" style="margin:4px 0 0">' + esc(TM.fmtDate(String(n.postedAt).slice(0, 10))) + (n.by ? ' · ' + esc(n.by) : '') + ' · ' + (n.expiresAt ? esc(TM.fmtDate(String(n.expiresAt).slice(0, 10))) + '까지' : '내릴 때까지') + '</div></div>' +
+        '<div class="btn-row" style="margin:0 0 10px"><button class="btn ghost sm" data-act="ntc-share">단톡방에도 알리기</button><button class="btn ghost sm" data-act="ntc-clear">' + (n.kind === '카드' ? '카드를 돌려받았어요 (내리기)' : '공지 내리기') + '</button></div>';
+    }
+    h += '<label class="field" for="ntc-text">공지 내용 (200자까지)</label><textarea id="ntc-text" rows="3" maxlength="200" placeholder="예) 이번 주 일요일은 야외코트에서 모입니다">' + esc(f.text) + '</textarea>' +
+      '<label class="field">보이는 기간</label><div class="btn-row" style="margin:0 0 6px">' + NTC_DAYS.map(function (x) {
+        return '<button class="btn sm ' + (f.days === x[0] ? '' : 'ghost') + '" data-act="ntc-days" data-v="' + x[0] + '">' + x[1] + '</button>';
+      }).join('') + '</div>' +
+      '<div class="btn-row"><button class="btn" data-act="ntc-post">공지 올리기</button></div>' +
+      '<p class="hint" style="margin:8px 0 0">앱을 여는 모든 회원의 홈 맨 위에 보여요. 새로 올리면 이전 공지는 내려가요. 장부 주소를 아는 사람은 누구나 볼 수 있으니 카드 번호·비밀번호·계좌 같은 정보는 쓰지 마세요.</p>' +
+      '<h2 style="margin-top:16px">카드 맡김</h2><p class="hint" style="margin:0 0 6px">모임카드를 다른 분께 건넸다면 그 분을 기록해 두세요. 돌려받을 때까지 계속 보여요.</p>' +
+      '<select id="ntc-holder"><option value="">맡은 분 선택</option>' + d.members.map(function (m) { return '<option value="' + esc(m) + '"' + (f.holder === m ? ' selected' : '') + '>' + esc(m) + '</option>'; }).join('') + '</select>' +
+      '<div class="btn-row"><button class="btn ball" data-act="ntc-card">카드를 맡겼어요 (공지로 올리기)</button></div></div></details>';
+    return h;
+  }
+
   function viewHome() {
     var d = S.data, nm = UI.newMeal, h = '';
     // 식사를 시작하는 사람이 곧 총무예요. 이 폰에 가입된 내 이름이 있으면 그 이름으로 고정하고, 없으면 먼저 이름을 골라야 해요.
     var me = myMember();
     h += '<p class="hint" style="margin:0 0 8px">' + (isAdmin() ? '관리자로 들어왔어요 · 충전·환급, 명단, 연락처 승인도 할 수 있어요.' : isPayer() ? '결제 담당으로 들어왔어요 · 입금을 확인해 충전을 기록할 수 있어요. 환급과 명단 관리는 관리자가 해요.' : '총무로 들어왔어요 · 충전·환급과 명단 관리는 관리자나 결제 담당이 해요.') + '</p>';
     h += '<p class="hint" style="margin:0 0 8px"><a href="qr.html" data-qr>앱 설치 QR 보여주기</a> · 처음 오신 분이 폰 카메라로 찍으면 바로 열려요.</p>';
+    h += ntcCard();
     h += todoStrip();
     var all = unfinished();
     var mineUn = me ? all.filter(function (m) { return m.organizer === me; }) : [];
@@ -1059,7 +1100,7 @@
   function logout() {
     UI.audit = null;
     TM.store.del('pin');
-    S.pin = ''; S.role = ''; S.data = null; S.contacts = null; S.phones = null; S.mails = null; S.reachScope = ''; S.sig = ''; S.mode = 'home'; S.activeId = '';
+    S.pin = ''; S.role = ''; S.data = null; S.contacts = null; S.phones = null; S.mails = null; S.phonesKey = undefined; S.reachScope = ''; S.sig = ''; S.mode = 'home'; S.activeId = '';
     render();
   }
 
@@ -1138,6 +1179,12 @@
       case 'ask-approve': {
         var an = b.getAttribute('data-name');
         shareOrCopy(personText(m, an), an + '님께 보낼 문구를 복사했어요. 카톡에 붙여넣으세요.');
+        break;
+      }
+      case 'ask-sms': {
+        var asn = b.getAttribute('data-name'), asp = smsPhone(asn);
+        if (!asp) { TM.toast('등록된 휴대폰 번호가 없어요.', true); return; }
+        window.location.href = 'sms:' + asp + (/iPhone|iPad|iPod/.test(navigator.userAgent) ? '&' : '?') + 'body=' + encodeURIComponent(personText(m, asn));
         break;
       }
       case 'copy-msg':
@@ -1399,6 +1446,27 @@
         if (!confirm('이 후원 기록을 취소할까요? 후원금에서도 빠져요.')) return;
         run(pinPost('removeDonation', { id: b.getAttribute('data-id') }), '후원 기록을 취소했어요.');
         break;
+      case 'ntc-days': UI.ntc.days = Number(b.getAttribute('data-v')); UI.ntcOpen = true; render(); break;
+      case 'ntc-post': {
+        var nt = (UI.ntc.text || '').trim();
+        if (!nt) { TM.toast('공지 내용을 적어 주세요.', true); return; }
+        run(pinPost('setNotice', { text: nt, days: UI.ntc.days, kind: '공지', by: isPayer() ? (TM.store.get('name') || '') : '' }).then(function (r) { UI.ntc.text = ''; return r; }), '공지를 올렸어요.');
+        break;
+      }
+      case 'ntc-card': {
+        var hn = UI.ntc.holder;
+        if (!hn) { TM.toast('카드를 맡은 분을 골라 주세요.', true); return; }
+        if (!confirm('모임카드를 ' + hn + '님께 맡긴 것으로 공지할까요? 돌려받을 때까지 홈 맨 위에 보여요.')) return;
+        run(pinPost('setNotice', { text: '모임카드를 ' + hn + '님께 맡겼어요 (' + TM.fmtDate(TM.todayYmd()) + ')', kind: '카드', holder: hn, by: isPayer() ? (TM.store.get('name') || '') : '' }).then(function (r) { UI.ntc.holder = ''; return r; }), '카드 맡김을 공지했어요.');
+        break;
+      }
+      case 'ntc-clear':
+        if (!confirm(S.data.notice && S.data.notice.kind === '카드' ? '카드를 돌려받았나요? 공지를 내립니다.' : '이 공지를 내릴까요?')) return;
+        run(pinPost('clearNotice', {}), '공지를 내렸어요.');
+        break;
+      case 'ntc-share':
+        if (S.data.notice) shareOrCopy(S.data.notice.text, '공지 문구를 복사했어요. 단톡방에 붙여 넣으세요.');
+        break;
       case 'rm-topup':
         if (!confirm('이 충전 기록을 취소할까요?')) return;
         run(pinPost('removeTopup', { id: b.getAttribute('data-id') }), '기록을 취소했어요.');
@@ -1420,6 +1488,11 @@
         var mn = b.getAttribute('data-name'), mk = b.getAttribute('data-kind'), mto = mailOf(mn), mbody = '', msub = '[' + (S.data.group || '막사정산') + '] ';
         if (!mto) { TM.toast('등록된 이메일이 없어요.', true); return; }
         if (mk === 'nudge') { mbody = nudgeMessage(mn); msub += '모임통장 충전 부탁드려요'; }
+        else if (mk === 'ask') {
+          var aml = S.data.meals.filter(function (x) { return x.id === b.getAttribute('data-id'); })[0];
+          if (!aml) break;
+          mbody = personText(aml, mn); msub += '식사 정산 확인 부탁드려요';
+        }
         else if (mk === 'hs' || mk === 'late') {
           var mmeal = S.data.meals.filter(function (x) { return x.id === b.getAttribute('data-id'); })[0];
           if (!mmeal) break;
@@ -1558,6 +1631,7 @@
     } else if (t.id === 'audit-memo') { UI.audit = UI.audit || {}; UI.audit.memo = t.value;
     } else if (t.id === 'nm-place') UI.newMeal.place = t.value;
     else if (t.id === 'nm-memo') UI.newMeal.memo = t.value;
+    else if (t.id === 'ntc-text') UI.ntc.text = t.value;
     else if (t.id === 'treater') { UI.treater = t.value; updatePreview(); }
     else if (t.id === 'treat') {
       var dg2 = t.value.replace(/[^\d]/g, '');
@@ -1582,6 +1656,7 @@
       UI.att[t.getAttribute('data-att')] = !!t.checked; updateAttCount(); updatePreview();
     }
     if (t.id === 'am-invite') UI.addInvite = !!t.checked;
+    if (t.id === 'ntc-holder') UI.ntc.holder = t.value;
     if (t.id === 'treater') UI.treater = t.value;
     if (t.id === 'treater-sel') {
       if (t.value === '__other') { UI.treaterOther = true; UI.treater = ''; render(); var ti = document.getElementById('treater'); if (ti) ti.focus(); }

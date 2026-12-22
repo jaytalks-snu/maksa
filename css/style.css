@@ -96,6 +96,11 @@ main { margin-top: -14px; position: relative; }
 }
 .card h2 { margin: 0 0 10px; font-size: 16px; font-weight: 800; }
 .card h2 .count { color: var(--muted); font-weight: 600; margin-left: 4px; }
+/* 내 현황 제목 줄 오른쪽 끝의 작은 링크 (새로 오신 분께 앱 알려주기 QR). 이름과 간격을 두고, 좁으면 아래 줄로 내려가요 */
+.me-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 18px; }
+.me-head h2 { margin-right: auto; }
+.qr-link { font-size: 13px; color: var(--muted); text-decoration: none; font-weight: 600; margin: 0 0 10px; padding: 2px 0; white-space: nowrap; }
+.qr-link:active { color: var(--court-2); }
 .hint { color: var(--muted); font-size: 13.5px; margin: 6px 0 0; }
 .center { text-align: center; }
 
@@ -343,3 +348,15 @@ body.working button:disabled { opacity: .75; }
 .upd button { border: 0; border-radius: 999px; background: var(--ball); color: #1b2a24; font-weight: 800; padding: 6px 12px; font-family: inherit; font-size: 14px; cursor: pointer; }
 .upd button.ghost { background: transparent; color: #fff; font-weight: 600; }
 .ver { text-align: center; color: var(--muted); font-size: 11.5px; padding: 10px 0 calc(18px + env(safe-area-inset-bottom)); }
+
+/* 훈훈한 소식 카드 */
+.news-card .list li { display: flex; align-items: flex-start; gap: 8px; padding: 7px 0; }
+.news-card .ic { flex: none; }
+.news-card .tx { flex: 1; min-width: 0; line-height: 1.4; }
+.news-card .x { flex: none; margin-left: auto; background: none; border: 0; color: var(--muted); font-size: 20px; line-height: 1; padding: 0 6px; cursor: pointer; }
+
+/* 공지 (앱 홈 맨 위) */
+.card.notice { background: #fff6d6; border: 1.5px solid #e6d27a; color: #3a3000; }
+.card.notice .tx { display: flex; gap: 8px; align-items: flex-start; line-height: 1.45; }
+.card.notice .meta { margin-top: 6px; font-size: 13px; color: #7a6a1c; }
+@media (prefers-color-scheme: dark) { .card.notice { background: #3d3510; border-color: #7a6a1c; color: #fff1b8; } .card.notice .meta { color: #d9c565; } }
