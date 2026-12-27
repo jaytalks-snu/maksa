@@ -535,7 +535,7 @@
     if (!to || to === 'home') return '<div class="' + cls + '"><button type="button" class="btn ghost sm" data-act="go" data-v="home">← 홈</button></div>';
     return '<div class="' + cls + '"><button type="button" class="btn ghost sm" data-act="go" data-v="' + to + '">← ' + toLabel + '</button><button type="button" class="btn ghost sm" data-act="go" data-v="home">🏠 홈</button></div>';
   }
-  function backBar(title, to, toLabel) { return navRow(to, toLabel, 'top') + '<h2 class="view-title">' + title + '</h2>'; }
+  function backBar(title) { return '<h2 class="view-title">' + title + '</h2>'; } // 위쪽 돌아가기는 배너의 [🏠 홈]이 맡아요
   function bottomBar(to, toLabel) { return navRow(to, toLabel, 'bottom'); }
   function contactStrip(d, me) {
     if (!d.contact) return '';
@@ -564,6 +564,10 @@
       '<a class="btn ghost" style="display:block;text-align:center;text-decoration:none" href="stats.html">🏆 통계 보기</a></div>' + bottomBar('home');
   }
 
+  function setBannerHome(show) {
+    var box = document.getElementById('toplinks');
+    if (box) box.innerHTML = show ? '<button type="button" class="tl-home" data-act="go" data-v="home">🏠 홈</button>' : '';
+  }
   function render() {
     var d = S.data;
     if (!d) {
@@ -582,6 +586,7 @@
     }
     setRest(true);
     S.view = viewFromHash();
+    setBannerHome(S.view !== 'home');
     el.innerHTML = (S.stale ? '<p class="hint" style="margin:0 0 6px;text-align:center">최신 내용으로 바꾸는 중…</p>' : '') +
       (S.view === 'status' ? statusView(d, me) : S.view === 'contact' ? contactView(d, me) : S.view === 'topup' ? topupView(d, me) : S.view === 'donate' ? donateView(d, me) : S.view === 'ledger' ? ledgerView(d) : homeView(d, me));
   }
@@ -796,6 +801,8 @@
 
   el.addEventListener('toggle', function (e) { if (!e.target) return; if (e.target.id === 'don-box') S.donOpen = e.target.open; else if (e.target.id === 'tp-box') S.tpOpen = e.target.open; else if (e.target.id === 'acct-box') { S.acctOpen = e.target.open; var cr = e.target.querySelector('.car'); if (cr) cr.textContent = e.target.open ? '▴' : '▾'; } else if (e.target.id === 'org-box') S.orgOpen = e.target.open; }, true);
 
+  var tlEl = document.getElementById('toplinks');
+  if (tlEl) tlEl.addEventListener('click', function (e) { var b = e.target.closest('[data-act="go"]'); if (b) { e.preventDefault(); location.hash = ''; } });
   window.addEventListener('hashchange', function () { S.view = viewFromHash(); render(); window.scrollTo(0, 0); });
   render();
   load();

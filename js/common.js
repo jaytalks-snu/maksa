@@ -319,9 +319,21 @@
 
   // 같은 폴더의 다른 페이지 주소 (GitHub Pages 하위 경로에서도 동작)
   // 각 페이지 맨 위·맨 아래의 이동 버튼 줄: "← 이전"과 "🏠 홈". 이전이 곧 홈이면 "← 홈" 하나만 보여요.
+  // 배너(맨 위 초록 띠) 오른쪽의 [← 이전] [🏠 홈]. 이전이 홈이면 [🏠 홈]만 보여요. prevAct는 같은 화면 안에서 쓰는 data-act 버튼용이에요.
+  TM.setBanner = function (prevHref, prevLabel, prevAct) {
+    var box = document.getElementById('toplinks');
+    if (!box) return;
+    var home = TM.pageUrl('index.html'), h = '';
+    if (prevAct) h += '<button type="button" class="tl-prev" data-act="' + TM.esc(prevAct) + '">← 이전</button>';
+    else if (prevHref && prevHref !== home) h += '<a class="tl-prev" href="' + TM.esc(prevHref) + '" title="' + TM.esc(prevLabel || '') + '">← 이전</a>';
+    h += '<a class="tl-home" href="' + TM.esc(home) + '">🏠 홈</a>';
+    box.innerHTML = h;
+  };
+  // 위쪽 돌아가기 줄은 없어졌어요(배너로 올라감). 아래쪽 줄만 화면 맨 아래에 그려요.
   TM.navBar = function (prevHref, prevLabel, pos) {
-    var home = TM.pageUrl('index.html'), id = pos === 'bottom' ? 'back-bottom' : 'back-top';
-    var cls = 'view-head nav-bar' + (pos === 'bottom' ? ' nav-bottom' : '');
+    if (pos !== 'bottom') { TM.setBanner(prevHref, prevLabel); return ''; }
+    var home = TM.pageUrl('index.html'), id = 'back-bottom';
+    var cls = 'view-head nav-bar nav-bottom';
     if (!prevHref || prevHref === home) return '<div class="' + cls + '"><a class="btn ghost sm" id="' + id + '" href="' + TM.esc(home) + '">← 홈</a></div>';
     return '<div class="' + cls + '"><a class="btn ghost sm" id="' + id + '" href="' + TM.esc(prevHref) + '">← ' + TM.esc(prevLabel) + '</a><a class="btn ghost sm" href="' + TM.esc(home) + '">🏠 홈</a></div>';
   };
@@ -394,7 +406,7 @@
   // 홈 화면 앱은 닫아도 메모리에 남아 옛 화면을 그대로 보여줄 때가 있어요. 앱을 열거나 다시 켤 때마다 version.json 을 확인해서,
   // 지금 화면과 다르면 "새 버전이 있어요" 안내를 띄워요. 입력 중인 내용이 사라지지 않도록 저절로 새로고침하지는 않아요.
   // 업데이트할 때마다 version.json 의 v 와 아래 숫자를 같은 값으로 올려요.
-  TM.VERSION = '101';
+  TM.VERSION = '102';
   var lastCheck = 0;
   TM.checkVersion = function (force) {
     if (typeof document === 'undefined' || typeof fetch !== 'function') return Promise.resolve(false);

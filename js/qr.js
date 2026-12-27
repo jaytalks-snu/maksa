@@ -3,6 +3,7 @@
   // 앱 첫 화면 주소로 QR을 만들어요. 모임 자리에서 이 화면을 띄워 두면 처음 오신 분이 카메라로 찍어 바로 열 수 있어요.
   // (카톡 링크를 누르면 카톡 안에서 열려 홈 화면에 추가가 안 되는데, 카메라로 찍으면 사파리·크롬으로 바로 열려요.)
   var app = document.getElementById('app');
+  TM.setBanner(null);
   var url = location.origin + location.pathname.replace(/[^\/]*$/, '');
   function esc(t) { return String(t).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
   function svg() {

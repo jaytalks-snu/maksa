@@ -685,6 +685,7 @@
 
     h += '</details>';
     }
+    h += '<p class="footer-links" style="margin:14px 0 0"><a href="#" data-act="logout">로그아웃</a> <span class="hint" style="margin:0">· 이 폰에서 총무 입장을 끝내요</span></p>';
     return h + TM.backBottom(TM.pageUrl('index.html'), '홈');
   }
 
@@ -717,9 +718,7 @@
       '<div class="btn-row"><button class="btn sm" data-act="save-place">장소 저장</button></div></details></div>';
   }
 
-  function backLink() {
-    return '<div class="view-head nav-bar"><button type="button" class="btn ghost sm" data-act="home">← 목록</button><a class="btn ghost sm" href="' + esc(TM.pageUrl('index.html')) + '">🏠 홈</a></div><!--bl-->';
-  }
+  function backLink() { return '<!--bl-->'; } // 위쪽 [← 이전] [🏠 홈]은 배너로 올라갔어요
   function bottomBar() {
     return '<div class="view-head nav-bar nav-bottom"><button type="button" class="btn ghost sm" data-act="home">← 목록</button><a class="btn ghost sm" href="' + esc(TM.pageUrl('index.html')) + '">🏠 홈</a></div>';
   }
@@ -1027,20 +1026,18 @@
     var keepId = ae && app.contains(ae) ? ae.id : '';
     var keepPos = keepId && ae.selectionStart !== undefined ? ae.selectionStart : null;
 
-    var topLinks = document.getElementById('toplinks');
     if (!S.pin) {
-      topLinks.innerHTML = '';
       document.getElementById('sub').textContent = '';
       app.innerHTML = viewLogin();
       return;
     }
-    topLinks.innerHTML = '<a href="' + esc(TM.pageUrl('ledger.html')) + '">장부</a><button data-act="logout">나가기</button>';
     if (S.data) document.getElementById('group').textContent = S.data.group || '막사정산';
 
     var m = active();
     document.getElementById('title').textContent = S.mode === 'meal' && m ? TM.fmtDate(m.date) + ' 식사' : '총무 페이지';
     document.getElementById('sub').textContent = S.mode === 'meal' && m ? [m.place, m.memo].filter(Boolean).join(' · ') : '함께 드신 분과 영수증을 한 번에 기록해요';
     app.innerHTML = S.mode === 'meal' ? viewMeal() : viewHome();
+    if (S.mode === 'meal') TM.setBanner(null, null, 'home'); // 식사 화면: [← 이전(목록)] [🏠 홈]
     updatePreview();
 
     if (keepId) {
@@ -1791,10 +1788,13 @@
     setTimeout(function () { if (S.dirty && !isEditing()) render(); }, 250);
   });
 
-  // 위쪽 링크(장부 / 나가기)도 같은 처리
+  // 배너의 [← 이전]은 식사 화면 아래쪽 "← 목록"과 같은 처리(빈 식사는 자동 취소)
   document.getElementById('toplinks').addEventListener('click', function (e) {
-    var b = e.target.closest('[data-act="logout"]');
-    if (b) leave();
+    var b = e.target.closest('[data-act="home"]');
+    if (!b) return;
+    e.preventDefault();
+    var t = app.querySelector('[data-act="home"]');
+    if (t) t.click();
   });
 
   setInterval(function () {
