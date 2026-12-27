@@ -317,12 +317,13 @@
     if ((holder.match(/\)/g) || []).length > (holder.match(/\(/g) || []).length) holder = holder.replace(/\)\s*$/, '');
     return '<details class="acct-det" id="acct-box"' + (S.acctOpen ? ' open' : '') + '><summary class="acct-box"><div class="acct-bank">' + esc(donBank(st)) + '</div><div class="acct-num">' + esc(num) + '</div>' + (holder ? '<div class="acct-holder">예금주 ' + esc(holder) + '</div>' : '') +
       '<div class="acct-hint">눌러서 송금 방법 보기 <span class="car">' + (S.acctOpen ? '▴' : '▾') + '</span></div></summary>' +
-      '<div class="acct-more"><div class="btn-row" style="margin:0 0 8px"><button class="btn sm ghost" data-act="don-go" data-kind="' + (kind || '충전') + '" data-app="copy">계좌번호 복사</button></div>' +
-      '<p class="hint" style="margin:0">' + SEND_HELP + (st.donateInfo ? '<br>' + esc(st.donateInfo).replace(/\n/g, '<br>') : '') + '</p></div></details>';
+      '<div class="acct-more"><p class="hint" style="margin:0">' + SEND_HELP + (st.donateInfo ? '<br>' + esc(st.donateInfo).replace(/\n/g, '<br>') : '') + '</p></div></details>';
   }
-  var SEND_HELP = '토스는 받는 계좌와 금액이 채워진 채로 열려요. 확인하고 직접 보내세요(안 채워지면 복사된 계좌를 붙여 넣으세요). 카카오페이는 계좌번호가 복사되고 앱으로 이동해요. 다른 은행 앱을 쓰시면 "계좌번호만 복사"를 누르고 그 앱에서 붙여 넣으세요. 카카오페이에서 "연결할 수 없는 화면" 안내가 뜨면 확인을 누르고 송금 → 계좌송금에 붙여 넣으세요.';
+  var SEND_HELP = '토스는 받는 계좌와 금액이 채워진 채로 열려요. 확인하고 직접 보내세요(안 채워지면 복사된 계좌를 붙여 넣으세요). 카카오페이는 계좌번호가 복사되고 앱으로 이동해요. 다른 은행 앱을 쓰시면 "계좌 복사"를 누르고 그 앱에서 붙여 넣으세요. 카카오페이에서 "연결할 수 없는 화면" 안내가 뜨면 확인을 누르고 송금 → 계좌송금에 붙여 넣으세요.';
   function sendButtons(kind) {
-    return '<div class="btn-row" style="flex-direction:column;align-items:stretch"><button class="btn" data-act="don-go" data-kind="' + kind + '" data-app="toss">토스로 바로 송금하기 (추천)</button><button class="btn ghost" data-act="don-go" data-kind="' + kind + '" data-app="kakao">계좌 복사 후 카카오페이로 가기</button><button class="btn ghost" data-act="don-go" data-kind="' + kind + '" data-app="copy">계좌번호만 복사</button></div>';
+    var g = function (app, label, cls) { return '<button type="button" class="btn' + (cls ? ' ' + cls : '') + '" data-act="don-go" data-kind="' + kind + '" data-app="' + app + '">' + label + '</button>'; };
+    return '<div class="hc-btns send-btns" style="margin-top:6px">' + g('toss', '토스', '') + g('kakao', '카카오페이', 'ghost') + g('copy', '계좌 복사', 'ghost') + '</div>' +
+      '<p class="hint" style="margin:6px 0 0">토스는 바로 송금 화면으로 가요. 카카오페이는 계좌가 복사된 채 앱이 열려요. 다른 은행은 "계좌 복사" 후 그 앱에 붙여 넣으세요.</p>';
   }
   function topupCard(d, me) {
     var st = d.settings || {};
