@@ -239,7 +239,7 @@
           '<div class="right"><a class="btn sm" style="text-decoration:none" href="' + esc(TM.pageUrl('checkin.html', 'm=' + encodeURIComponent(m.id))) + '">확인하기</a></div></li>';
       }).join('') + '</ul></div></div>';
   }
-  function meCard(d, me) {
+  function meCard(d, me, inner) {
     var st = d.settings || {};
     var b = (d.balances || {})[me] || { balance: 0, projected: 0, pending: 0 };
     var proj = TM.proj(b);
@@ -260,23 +260,20 @@
         '<b>' + won(st.topup || 100000) + '</b>을 모임통장에 충전해 주세요.' + (st.note ? '<br>' + esc(st.note) : '') + '</div>';
       var neg = TM.negText(b, st);
       if (neg) h += '<p class="hint" style="margin:6px 0 0">마이너스 ' + esc(neg) + '</p>';
-    } else {
-      h += '<div class="banner ok" style="margin:10px 0 0">충전은 아직 필요 없어요' + (left !== null ? ' (식사 약 ' + left + '번 분)' : '') + '.</div>';
     }
     // 내가 먼저 낸(대납) 식사가 아직 정산 전이면 알려줘요
     var due = (d.meals || []).filter(function (m) { return m.payer === me && !m.payerDone && (m.status === 'closed' || m.status === 'confirmed' || m.status === 'disputed'); });
     if (due.length) {
       h += '<div class="banner ok" style="margin:10px 0 0">내가 본인 카드로 먼저 낸 식사 ' + due.length + '건, 모임통장에서 <b>' + won(due.reduce(function (t, m) { return t + m.payerAmt; }, 0)) + '</b>을 돌려받을 예정이에요.</div>';
     }
-    return h + '</div>';
+    return h + (inner || '') + '</div>';
   }
   // 내 현황 카드 맨 아래: 이름 바꾸기 안내
   function personalFooter(d, me) {
     var h = '';
     // 연락처 등록이 끝난 이름은 이 폰에서 다른 이름으로 바꿀 수 없어요. (이름을 잘못 골랐다면 관리자에게)
     if (isLocked(d, me)) {
-      TM.store.set('locked', me);
-      h += '<p class="hint" style="margin:10px 0 0">이름이 잘못 선택됐다면 관리자에게 말해 주세요.</p>';
+      TM.store.set('locked', me); // 잠긴 사람에게는 이름 바꾸기 링크를 보이지 않아요
     } else {
       if (TM.store.get('locked') === me) TM.store.del('locked');
       h += '<p class="hint" style="margin:10px 0 0"><a href="#" data-act="notme">내 이름이 아닌가요?</a></p>';
@@ -568,7 +565,7 @@
   }
   function statusView(d, me) {
     S.hist = true;
-    return backBar('내 현황 · 거래내역', 'personal', '개인정산') + donPromptCard(d, me) + meCard(d, me) + '<div class="card">' + histCard(d, me) + '</div>' + personalFooter(d, me) + bottomBar('personal', '개인정산');
+    return backBar('내 현황 · 거래내역', 'personal', '개인정산') + donPromptCard(d, me) + meCard(d, me, histCard(d, me)) + personalFooter(d, me) + bottomBar('personal', '개인정산');
   }
   function contactView(d, me) { return backBar('연락처 등록', 'personal', '개인정산') + (contactCard(d, me) || '<div class="card"><div class="banner ok" style="margin:0">등록을 마쳤어요. 고마워요!</div></div>') + bottomBar('personal', '개인정산'); }
   function topupView(d, me) { S.tpOpen = true; return backBar('충전하기', 'personal', '개인정산') + donPromptCard(d, me) + topupCard(d, me) + bottomBar('personal', '개인정산'); }
