@@ -268,18 +268,29 @@
     if (due.length) {
       h += '<div class="banner ok" style="margin:10px 0 0">내가 본인 카드로 먼저 낸 식사 ' + due.length + '건, 모임통장에서 <b>' + won(due.reduce(function (t, m) { return t + m.payerAmt; }, 0)) + '</b>을 돌려받을 예정이에요.</div>';
     }
-    return h + '</div>';
+    // 최근 거래내역 3줄과 전체 보기 버튼
+    var H = buildHistory(d, me), rec = H.rows.slice(0, 3);
+    h += '<div class="hist-sep"><h3 class="sub-h">최근 거래내역</h3>' + (rec.length
+      ? '<ul class="list" style="margin:0">' + rec.map(function (e) {
+          var title = e.kind === 'topup' ? (e.amt >= 0 ? '충전' : '환급') : '식사' + (e.place ? ' · ' + esc(e.place) : '');
+          return '<li style="display:block"><div class="stat-line"><div class="who">' + title + '<div class="hint" style="margin:0;font-weight:400">' + esc(TM.fmtDate(e.date)) + '</div></div>' +
+            '<div class="right"><span class="amt" style="' + (e.amt < 0 ? '' : 'color:var(--ok)') + '">' + (e.amt >= 0 ? '+' : '−') + won(Math.abs(e.amt)) + '</span></div></div></li>';
+        }).join('') + '</ul>'
+      : '<p class="hint" style="margin:0">아직 기록이 없어요.</p>') +
+      (H.waiting.length ? '<p class="hint" style="margin:6px 0 0">확정 대기 식사 ' + H.waiting.length + '건은 확정되면 여기에 나와요.</p>' : '') +
+      '<div class="btn-row"><button class="btn ghost" data-act="go" data-v="history">전체 거래내역 보기 ›</button></div></div>';
+    return h + personalFooter(d, me) + '</div>';
   }
-  // 개인정산 맨 아래: 앱 알려주기(QR)와 이름 바꾸기
+  // 내 현황 카드 맨 아래: 이름 바꾸기 안내
   function personalFooter(d, me) {
     var h = '';
     // 연락처 등록이 끝난 이름은 이 폰에서 다른 이름으로 바꿀 수 없어요. (이름을 잘못 골랐다면 관리자에게)
     if (isLocked(d, me)) {
       TM.store.set('locked', me);
-      h += '<p class="hint" style="margin:6px 0 0;text-align:center">이름이 잘못 선택됐다면 관리자에게 말해주세요.</p>';
+      h += '<p class="hint" style="margin:10px 0 0">이름이 잘못 선택됐다면 관리자에게 말해 주세요.</p>';
     } else {
       if (TM.store.get('locked') === me) TM.store.del('locked');
-      h += '<p class="footer-links" style="margin:6px 0 0"><a href="#" data-act="notme">내 이름이 아닌가요?</a></p>';
+      h += '<p class="hint" style="margin:10px 0 0"><a href="#" data-act="notme">내 이름이 아닌가요?</a></p>';
     }
     return h;
   }
@@ -537,19 +548,14 @@
     var st = d.settings || {};
     var b = (d.balances || {})[me] || { balance: 0, projected: 0, pending: 0 };
     var low = TM.lowFor(b, st), proj = TM.proj(b), left = TM.mealsLeft(proj, st), fresh = TM.isNew(b);
-    var H = buildHistory(d, me), last = H.rows[0];
-    var histMain = last ? (last.kind === 'topup' ? (last.amt >= 0 ? '충전 ' : '환급 ') : '식사 ') + (last.amt >= 0 ? '+' : '−') + won(Math.abs(last.amt)) : '아직 기록이 없어요';
-    var histLine = last ? esc(TM.fmtDate(last.date)) + (last.place ? ' · ' + esc(last.place) : '') + ' · 최근 내역' : '충전과 식사 내역을 한눈에 볼 수 있어요';
-    var wait = H.waiting.length;
     var tpPend = pendingItems(d, me).filter(function (x) { return x.kind === '충전'; }).length;
     var dnPend = pendingItems(d, me).filter(function (x) { return x.kind === '후원'; }).length;
     var fund = d.fund || { donated: 0, balance: 0 };
     var recentDon = (d.donations || []).filter(function (x) { return x.status === 'confirmed'; })[0];
     return backBar('개인정산') + donPromptCard(d, me) + meCard(d, me) +
-      bigCard('button', 'type="button" data-act="go" data-v="history"', '내 거래내역', histMain, 'sm', [histLine, '내 몫이 맞게 차감됐는지 확인해요'], wait ? [pill('확정 대기 ' + wait + '건', 'warn')] : []) +
       bigCard('button', 'type="button" data-act="go" data-v="topup"', '충전하기', low || fresh ? (proj < 0 ? '충전이 필요해요 (마이너스)' : fresh ? '충전해 주세요' : '충전이 필요해요') : '충전은 아직 필요 없어요', low ? 'bad' : 'sm', [low || fresh ? '한 번에 ' + won(st.topup || 100000) + ' 정도를 권해요' : (left !== null ? '식사 약 ' + left + '번 분 남았어요' : '미리 충전하고 싶을 때 눌러 보세요')], tpPend ? [pill('입금 확인 대기 ' + tpPend + '건', '')] : []) +
       bigCard('button', 'type="button" data-act="go" data-v="donate"', '후원하기', fund.donated ? '후원금 ' + won(fund.donated) : '고마운 마음을 보태요', 'sm', [recentDon ? '최근 후원: ' + thanksText(recentDon).replace(/<[^>]+>/g, '') : '기분 좋을 때 가볍게 보태 주세요'], dnPend ? [pill('입금 확인 대기 ' + dnPend + '건', '')] : []) +
-      contactCard(d, me) + personalFooter(d, me) + bottomBar('home');
+      contactCard(d, me) + bottomBar('home');
   }
   function historyView(d, me) { S.hist = true; return backBar('내 거래내역', 'personal', '개인정산') + '<div class="card">' + histCard(d, me) + '</div>' + bottomBar('personal', '개인정산'); }
   function topupView(d, me) { S.tpOpen = true; return backBar('충전하기', 'personal', '개인정산') + donPromptCard(d, me) + topupCard(d, me) + bottomBar('personal', '개인정산'); }
