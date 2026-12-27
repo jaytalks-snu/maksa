@@ -393,3 +393,13 @@ a { color: var(--court-2); }
 .acct-bank { font-size: 14px; color: var(--muted); font-weight: 700; }
 .acct-num { font-size: 24px; font-weight: 800; letter-spacing: .5px; margin: 2px 0; word-break: break-all; }
 .acct-holder { font-size: 14px; color: var(--muted); }
+.nav-bar { display: flex; gap: 8px; margin: 0 0 12px; }
+.nav-bar .btn, .nav-bar a.btn { width: auto; flex: 0 0 auto; margin: 0; text-decoration: none; display: inline-block; }
+.nav-bottom { margin: 16px 0 0; }
+.view-title { margin: 0 0 12px; }
+summary.acct-box { list-style: none; cursor: pointer; }
+summary.acct-box::-webkit-details-marker { display: none; }
+.acct-det { margin: 0 0 12px; }
+.acct-det > summary.acct-box { margin: 0; }
+.acct-hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+.acct-more { padding: 10px 2px 0; }

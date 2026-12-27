@@ -286,7 +286,7 @@
     return TM.backTop(TM.pageUrl('index.html'), '홈') + '<div class="card"><h2>총무 확인</h2><p class="hint" style="margin:0 0 12px">구글 시트 “설정” 탭의 총무PIN(충전·명단까지 관리하는 관리자는 관리자PIN)을 입력해주세요. 이 기기에만 저장돼요.</p>' +
       '<input type="password" id="pin" inputmode="numeric" autocomplete="off" placeholder="총무 PIN">' +
       '<div class="btn-row"><button class="btn" data-act="login">들어가기</button></div></div>' +
-      '<p class="footer-links"><a href="' + esc(TM.pageUrl('index.html')) + '">처음으로</a></p>';
+      TM.backBottom(TM.pageUrl('index.html'), '홈');
   }
 
   // ───────── 잔액·충전 ─────────
@@ -685,8 +685,7 @@
 
     h += '</details>';
     }
-    h += '<p class="footer-links"><a href="' + esc(TM.pageUrl('ledger.html')) + '">장부 보기</a></p>';
-    return h;
+    return h + TM.backBottom(TM.pageUrl('index.html'), '홈');
   }
 
   // ───────── 식사 패널 ─────────
@@ -719,7 +718,10 @@
   }
 
   function backLink() {
-    return '<p style="margin:0 0 12px"><a href="#" data-act="home" style="color:var(--court-2);font-weight:700;text-decoration:none">← 목록으로</a></p>';
+    return '<div class="view-head nav-bar"><button type="button" class="btn ghost sm" data-act="home">← 목록</button><a class="btn ghost sm" href="' + esc(TM.pageUrl('index.html')) + '">🏠 홈</a></div><!--bl-->';
+  }
+  function bottomBar() {
+    return '<div class="view-head nav-bar nav-bottom"><button type="button" class="btn ghost sm" data-act="home">← 목록</button><a class="btn ghost sm" href="' + esc(TM.pageUrl('index.html')) + '">🏠 홈</a></div>';
   }
 
   // 영수증 사진에서 읽은 금액 제안. 틀릴 수 있어서 자동으로 채우지 않고, 누르면 총액 칸에 넣어요.
@@ -1013,7 +1015,7 @@
     var m = active();
     if (!m) { S.mode = 'home'; return viewHome(); }
     var vh = m.status === 'open' ? viewOpen(m) : m.status === 'closed' ? viewClosed(m) : m.status === 'disputed' ? viewDisputed(m) : m.status === 'confirmed' ? viewConfirmed(m) : null;
-    if (vh !== null) { var bi = vh.indexOf('</p>'); return bi < 0 ? vh : vh.slice(0, bi + 4) + placeCard(m) + vh.slice(bi + 4); }
+    if (vh !== null) { var bi = vh.indexOf('<!--bl-->'); return (bi < 0 ? vh : vh.slice(0, bi + 9) + placeCard(m) + vh.slice(bi + 9)) + bottomBar(); }
     S.mode = 'home';
     return viewHome();
   }

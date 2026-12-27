@@ -160,8 +160,7 @@
       }).join('') + '</div>';
     }
 
-    h += '<p class="footer-links"><a href="' + esc(TM.pageUrl('stats.html')) + '">🏆 통계 보기</a><a href="' + esc(TM.pageUrl('organizer.html')) + '">총무 페이지</a><a href="' + esc(TM.pageUrl('index.html')) + '">처음으로</a></p>';
-    app.innerHTML = TM.backTop(TM.pageUrl('index.html') + '#ledger', '장부 및 통계') + h;
+    app.innerHTML = TM.backTop(TM.pageUrl('index.html') + '#ledger', '장부 및 통계') + h + TM.backBottom(TM.pageUrl('index.html') + '#ledger', '장부 및 통계');
   }
 
   app.addEventListener('click', function (e) {

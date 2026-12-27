@@ -312,15 +312,18 @@
     if (!isFinite(t)) return 0;
     return Math.max(0, Math.floor((Date.now() - t) / 86400000));
   }
-  // 계좌 정보를 맨 위 큰 칸으로: 은행 · 계좌번호 · 예금주
-  function acctBox(st) {
+  // 계좌 정보를 맨 위 큰 칸으로: 은행 · 계좌번호 · 예금주. 칸을 누르면 송금 방법이 펼쳐져요.
+  function acctBox(st, kind) {
     var info = String(st.donateInfo || '').trim();
     if (!info) return '';
     var num = (info.match(/\d{2,6}-\d{2,6}-\d{2,8}(-\d+)?/) || [''])[0];
     if (!num) return '<div class="acct-box"><div class="acct-holder">' + esc(info).replace(/\n/g, '<br>') + '</div></div>';
     var holder = (info.split(/예금주\s*:?\s*/)[1] || '').split('\n')[0].trim();
     if ((holder.match(/\)/g) || []).length > (holder.match(/\(/g) || []).length) holder = holder.replace(/\)\s*$/, '');
-    return '<div class="acct-box"><div class="acct-bank">' + esc(donBank(st)) + '</div><div class="acct-num">' + esc(num) + '</div>' + (holder ? '<div class="acct-holder">예금주 ' + esc(holder) + '</div>' : '') + '</div>';
+    return '<details class="acct-det" id="acct-box"' + (S.acctOpen ? ' open' : '') + '><summary class="acct-box"><div class="acct-bank">' + esc(donBank(st)) + '</div><div class="acct-num">' + esc(num) + '</div>' + (holder ? '<div class="acct-holder">예금주 ' + esc(holder) + '</div>' : '') +
+      '<div class="acct-hint">눌러서 송금 방법 보기 <span class="car">' + (S.acctOpen ? '▴' : '▾') + '</span></div></summary>' +
+      '<div class="acct-more"><div class="btn-row" style="margin:0 0 8px"><button class="btn sm ghost" data-act="don-go" data-kind="' + (kind || '충전') + '" data-app="copy">계좌번호 복사</button></div>' +
+      '<p class="hint" style="margin:0">' + SEND_HELP + (st.donateInfo ? '<br>' + esc(st.donateInfo).replace(/\n/g, '<br>') : '') + '</p></div></details>';
   }
   var SEND_HELP = '토스는 받는 계좌와 금액이 채워진 채로 열려요. 확인하고 직접 보내세요(안 채워지면 복사된 계좌를 붙여 넣으세요). 카카오페이는 계좌번호가 복사되고 앱으로 이동해요. 다른 은행 앱을 쓰시면 "계좌번호만 복사"를 누르고 그 앱에서 붙여 넣으세요. 카카오페이에서 "연결할 수 없는 화면" 안내가 뜨면 확인을 누르고 송금 → 계좌송금에 붙여 넣으세요.';
   function sendButtons(kind) {
@@ -333,12 +336,11 @@
     var low = TM.lowFor(b0, st), fresh = TM.isNew(b0);
     return '<div class="card">' +
       '<p class="hint" style="margin:0 0 8px">' + (fresh ? '아직 충전이 없어요. ' : low ? '잔액이 얼마 안 남았어요. ' : '잔액은 충분해요. 미리 충전하고 싶을 때만 보내세요. ') + (fresh || low ? '한 번에 ' + won(st.topup || 100000) + ' 정도를 권해요.' : '') + '</p>' +
-      pendingBox(d, me, '충전') + acctBox(st) +
+      pendingBox(d, me, '충전') + acctBox(st, '충전') +
       '<div id="tp-box"><label class="field" for="tp-amount">충전 금액 (원)</label><input type="tel" id="tp-amount" inputmode="numeric" value="' + esc(amt) + '">' +
       '<div class="btn-row" style="margin:6px 0 0"><button class="btn sm ghost" data-act="tp-add" data-v="100000">+10만 원</button><button class="btn sm ghost" data-act="tp-add" data-v="50000">+5만 원</button><button class="btn sm ghost" data-act="tp-clear">지우기</button></div>' +
       sendButtons('충전') +
       '<p class="hint" style="margin:6px 0 0">보내고 돌아오면 "네, 보냈어요" 한 번이면 충전 신청이 기록돼요.</p>' +
-      '<details class="opt" style="margin-top:6px"><summary>자세히 보기</summary><p class="hint" style="margin:6px 0 0">' + SEND_HELP + (st.donateInfo ? '<br>' + esc(st.donateInfo).replace(/\n/g, '<br>') : '') + '</p></details>' +
       '<p class="footer-links" style="margin:8px 0 0"><a href="#" data-act="topup-req">이미 보냈어요 · 확인 요청</a></p></div></div>';
   }
 
@@ -375,7 +377,7 @@
     var pend = pendingItems(d, me).some(function (x) { return x.kind === '후원'; });
     var h = '<div id="don-box"><div class="card">' +
       '<p class="hint" style="margin:0 0 8px">기분 좋을 때 가볍게 보태 주세요. 입금이 확인된 뒤 시작하는 식사부터 먼저 쓰여요.' + (fund.donated > 0 ? ' 지금 남은 후원금 <b>' + won(fund.balance) + '</b>.' : '') + '</p>';
-    h += pendingBox(d, me, '후원') + acctBox(st);
+    h += pendingBox(d, me, '후원') + acctBox(st, '후원');
     h += '<label class="field" for="don-amount">후원 금액 (원)</label><input type="tel" id="don-amount" inputmode="numeric" placeholder="버튼을 누르면 올라가요" value="' + esc(S.donAmt) + '">' +
       '<div class="btn-row" style="margin:6px 0 0"><button class="btn sm ghost" data-act="don-add" data-v="10000">+1만 원</button><button class="btn sm ghost" data-act="don-add" data-v="5000">+5천 원</button><button class="btn sm ghost" data-act="don-clear">지우기</button></div>' +
       '<label class="field">이유 (선택)</label><div class="btn-row" style="margin:0 0 6px">' + DON_REASONS.map(function (r) {
@@ -388,7 +390,6 @@
         : '') +
       sendButtons('후원') +
       '<p class="hint" style="margin:6px 0 0">보내고 돌아오면 "네, 보냈어요" 한 번이면 기록돼요.</p>' +
-      '<details class="opt" style="margin-top:6px"><summary>자세히 보기</summary><p class="hint" style="margin:6px 0 0">' + SEND_HELP + (st.donateInfo ? '<br>' + esc(st.donateInfo).replace(/\n/g, '<br>') : '') + '</p></details>' +
       '<p class="footer-links" style="margin:8px 0 0"><a href="#" data-act="donate">이미 보냈어요 · 기록만 하기</a></p></div></div>';
     return h + recentDonCard(d);
   }
@@ -524,9 +525,13 @@
     return noticeCard(d) + todoBox(d, me) + donPromptCard(d, me) + personalHomeCard(d, me) + orgHomeCard(d, me) + ledgerHomeCard(d) +
       '<p class="footer-links" style="margin:6px 0 0"><a href="qr.html" data-qr>앱 알려주기 (QR)</a></p>';
   }
-  function backBar(title, to, toLabel) {
-    return '<div class="view-head"><button type="button" class="btn ghost sm" data-act="go" data-v="' + (to || 'home') + '">← ' + (toLabel || '홈') + '</button><h2 class="view-title">' + title + '</h2></div>';
+  function navRow(to, toLabel, pos) {
+    var cls = 'view-head nav-bar' + (pos === 'bottom' ? ' nav-bottom' : '');
+    if (!to || to === 'home') return '<div class="' + cls + '"><button type="button" class="btn ghost sm" data-act="go" data-v="home">← 홈</button></div>';
+    return '<div class="' + cls + '"><button type="button" class="btn ghost sm" data-act="go" data-v="' + to + '">← ' + toLabel + '</button><button type="button" class="btn ghost sm" data-act="go" data-v="home">🏠 홈</button></div>';
   }
+  function backBar(title, to, toLabel) { return navRow(to, toLabel, 'top') + '<h2 class="view-title">' + title + '</h2>'; }
+  function bottomBar(to, toLabel) { return navRow(to, toLabel, 'bottom'); }
   // 개인정산 안의 큰 카드 세 장: 내 거래내역 · 충전하기 · 후원하기
   function personalView(d, me) {
     var st = d.settings || {};
@@ -544,11 +549,11 @@
       bigCard('button', 'type="button" data-act="go" data-v="history"', '내 거래내역', histMain, 'sm', [histLine, '내 몫이 맞게 차감됐는지 확인해요'], wait ? [pill('확정 대기 ' + wait + '건', 'warn')] : []) +
       bigCard('button', 'type="button" data-act="go" data-v="topup"', '충전하기', low || fresh ? (proj < 0 ? '충전이 필요해요 (마이너스)' : fresh ? '충전해 주세요' : '충전이 필요해요') : '충전은 아직 필요 없어요', low ? 'bad' : 'sm', [low || fresh ? '한 번에 ' + won(st.topup || 100000) + ' 정도를 권해요' : (left !== null ? '식사 약 ' + left + '번 분 남았어요' : '미리 충전하고 싶을 때 눌러 보세요')], tpPend ? [pill('입금 확인 대기 ' + tpPend + '건', '')] : []) +
       bigCard('button', 'type="button" data-act="go" data-v="donate"', '후원하기', fund.donated ? '후원금 ' + won(fund.donated) : '고마운 마음을 보태요', 'sm', [recentDon ? '최근 후원: ' + thanksText(recentDon).replace(/<[^>]+>/g, '') : '기분 좋을 때 가볍게 보태 주세요'], dnPend ? [pill('입금 확인 대기 ' + dnPend + '건', '')] : []) +
-      contactCard(d, me) + personalFooter(d, me);
+      contactCard(d, me) + personalFooter(d, me) + bottomBar('home');
   }
-  function historyView(d, me) { S.hist = true; return backBar('내 거래내역', 'personal', '개인정산') + '<div class="card">' + histCard(d, me) + '</div>'; }
-  function topupView(d, me) { S.tpOpen = true; return backBar('충전하기', 'personal', '개인정산') + donPromptCard(d, me) + topupCard(d, me); }
-  function donateView(d, me) { S.donOpen = true; return backBar('후원하기', 'personal', '개인정산') + donPromptCard(d, me) + donateCard(d, me) + newsCard(d); }
+  function historyView(d, me) { S.hist = true; return backBar('내 거래내역', 'personal', '개인정산') + '<div class="card">' + histCard(d, me) + '</div>' + bottomBar('personal', '개인정산'); }
+  function topupView(d, me) { S.tpOpen = true; return backBar('충전하기', 'personal', '개인정산') + donPromptCard(d, me) + topupCard(d, me) + bottomBar('personal', '개인정산'); }
+  function donateView(d, me) { S.donOpen = true; return backBar('후원하기', 'personal', '개인정산') + donPromptCard(d, me) + donateCard(d, me) + newsCard(d) + bottomBar('personal', '개인정산'); }
   function ledgerView(d) {
     var fin = (d.meals || []).filter(function (m) { return m.status === 'confirmed'; }).sort(function (x, y) { return String(y.date).localeCompare(String(x.date)); });
     var ym = new Date().getFullYear() + '-' + ('0' + (new Date().getMonth() + 1)).slice(-2);
@@ -560,7 +565,7 @@
       '<a class="btn ghost" style="display:block;text-align:center;text-decoration:none" href="ledger.html">식사 장부 보기</a></div>' +
       '<div class="card"><h2>통계</h2><p class="hint" style="margin:0 0 8px">누가 가장 자주 나왔는지, 누가 많이 쐈는지 순위를 볼 수 있어요.</p>' +
       '<p class="hint" style="margin:0 0 10px">확정된 식사 ' + fin.length + '번 · 이번 달 ' + thisMonth + '번</p>' +
-      '<a class="btn ghost" style="display:block;text-align:center;text-decoration:none" href="stats.html">🏆 통계 보기</a></div>';
+      '<a class="btn ghost" style="display:block;text-align:center;text-decoration:none" href="stats.html">🏆 통계 보기</a></div>' + bottomBar('home');
   }
 
   function render() {
@@ -793,7 +798,7 @@
   document.addEventListener('visibilitychange', function () { if (document.hidden) markLeft(); else if (donDraft() && donDraft().left) render(); });
   window.addEventListener('pagehide', markLeft);
 
-  el.addEventListener('toggle', function (e) { if (!e.target) return; if (e.target.id === 'don-box') S.donOpen = e.target.open; else if (e.target.id === 'tp-box') S.tpOpen = e.target.open; else if (e.target.id === 'org-box') S.orgOpen = e.target.open; }, true);
+  el.addEventListener('toggle', function (e) { if (!e.target) return; if (e.target.id === 'don-box') S.donOpen = e.target.open; else if (e.target.id === 'tp-box') S.tpOpen = e.target.open; else if (e.target.id === 'acct-box') { S.acctOpen = e.target.open; var cr = e.target.querySelector('.car'); if (cr) cr.textContent = e.target.open ? '▴' : '▾'; } else if (e.target.id === 'org-box') S.orgOpen = e.target.open; }, true);
 
   window.addEventListener('hashchange', function () { S.view = viewFromHash(); render(); window.scrollTo(0, 0); });
   render();

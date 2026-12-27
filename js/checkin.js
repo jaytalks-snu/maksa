@@ -206,7 +206,7 @@
 
   // 어느 상태에서든 이 화면에서 나갈 수 있게, 맨 아래에 항상 보여요.
   function navLinks() {
-    return '<p class="footer-links"><a href="' + esc(TM.pageUrl('index.html')) + '">처음으로</a><a href="' + esc(TM.pageUrl('ledger.html')) + '">식사 장부</a><a href="' + esc(TM.pageUrl('stats.html')) + '">통계</a></p>';
+    return TM.backBottom(TM.pageUrl('index.html'), '홈');
   }
 
   function showError(err) {
