@@ -626,7 +626,7 @@
         ? '<p class="hint" style="margin:0 0 8px">총무: <b>' + esc(me) + '</b> (나) · 시작하면 총무로 기록되고, 마감까지 책임져요.</p>'
         : '<label class="field" for="nm-org">내 이름 (식사를 시작하는 사람이 총무예요)</label><select id="nm-org"><option value="">이름 선택</option>' +
           d.members.map(function (n) { return '<option value="' + esc(n) + '"' + (n === nm.organizer ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select>') +
-      '<label class="field" for="nm-place">장소 (선택)</label><input type="text" id="nm-place" maxlength="40" placeholder="예) 야탑 칼국수" value="' + esc(nm.place) + '">' + placeChips('pick-newplace', nm.place) +
+      '<label class="field" for="nm-place">장소 <span class="hint" style="margin:0;font-weight:400">(마감 전에 꼭 정해 주세요)</span></label><input type="text" id="nm-place" maxlength="40" placeholder="예) 야탑 칼국수" value="' + esc(nm.place) + '">' + placeChips('pick-newplace', nm.place) +
       '<details class="opt" style="margin-top:8px"><summary>날짜·메모 바꾸기</summary>' +
       '<label class="field" for="nm-date">날짜</label><input type="date" id="nm-date" value="' + esc(nm.date) + '">' +
       '<label class="field" for="nm-memo">메모 (선택)</label><input type="text" id="nm-memo" maxlength="100" placeholder="예) 시월 정기모임" value="' + esc(nm.memo) + '"></details>' +
@@ -711,7 +711,7 @@
   function placeCard(m) {
     var cur = UI.placeEdit && UI.placeEdit.id === m.id ? UI.placeEdit.value : (m.place || '');
     return '<div class="card"><h2>장소 <span class="count" id="place-now">' + (m.place ? esc(m.place) : '미정') + '</span></h2>' +
-      '<details class="opt"' + (UI.placeEdit && UI.placeEdit.id === m.id ? ' open' : '') + '><summary>장소 ' + (m.place ? '바꾸기' : '정하기') + '</summary>' +
+      '<details class="opt"' + ((UI.placeEdit && UI.placeEdit.id === m.id) || (!m.place && m.status === 'open') ? ' open' : '') + '><summary>장소 ' + (m.place ? '바꾸기' : '정하기') + '</summary>' +
       '<label class="field" for="pl-edit">장소</label><input type="text" id="pl-edit" maxlength="40" placeholder="예) 야탑 칼국수" value="' + esc(cur) + '">' +
       placeChips('pick-place', cur) +
       '<div class="btn-row"><button class="btn sm" data-act="save-place">장소 저장</button></div></details></div>';
@@ -1294,6 +1294,7 @@
       case 'close': {
         var total = parseInt(UI.total || '0', 10);
         if (!(total > 0)) return;
+        if (!String(m.place || '').trim()) { UI.placeEdit = UI.placeEdit && UI.placeEdit.id === m.id ? UI.placeEdit : { id: m.id, value: '' }; render(); TM.toast('장소를 먼저 정해 주세요. 위의 \'장소\' 카드에서 저장하면 돼요.', true); var plc0 = document.getElementById('pl-edit'); if (plc0) { try { plc0.scrollIntoView({ block: 'center' }); plc0.focus(); } catch (e) { /* 스크롤 실패는 무시 */ } } return; }
         var treat = parseInt(UI.treat || '0', 10) || 0;
         var treater = (UI.treater || '').trim();
         if (treat < 0 || treat > total) return;
