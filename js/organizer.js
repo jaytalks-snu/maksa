@@ -1034,7 +1034,7 @@
     if (S.data) document.getElementById('group').textContent = S.data.group || '막사정산';
 
     var m = active();
-    document.getElementById('title').textContent = S.mode === 'meal' && m ? TM.fmtDate(m.date) + ' 식사' : '총무 페이지';
+    document.getElementById('title').textContent = S.mode === 'meal' && m ? TM.fmtDate(m.date).replace(/\s*\(.\)$/, '') + ' 식사' : '총무 페이지';
     document.getElementById('sub').textContent = S.mode === 'meal' && m ? [m.place, m.memo].filter(Boolean).join(' · ') : '함께 드신 분과 영수증을 한 번에 기록해요';
     app.innerHTML = S.mode === 'meal' ? viewMeal() : viewHome();
     if (S.mode === 'meal') TM.setBanner(null, null, 'home'); // 식사 화면: [← 이전(목록)] [🏠 홈]

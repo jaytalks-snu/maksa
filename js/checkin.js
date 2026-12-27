@@ -186,7 +186,7 @@
     var m = S.meal;
     if (!m) return;
     document.getElementById('group').textContent = S.group || '막사정산';
-    document.getElementById('title').textContent = TM.fmtDate(m.date) + ' 식사';
+    document.getElementById('title').textContent = TM.fmtDate(m.date).replace(/\s*\(.\)$/, '') + ' 식사'; // 배너 버튼과 한 줄에 들어가도록 요일은 뺐어요
     document.getElementById('sub').textContent = [m.place, m.memo].filter(Boolean).join(' · ');
     document.title = TM.fmtDate(m.date) + ' 식사';
 

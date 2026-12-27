@@ -78,10 +78,10 @@ body {
   display: inline-block; width: 10px; height: 10px; border-radius: 50%;
   background: var(--ball); margin-right: 6px; vertical-align: 1px;
 }
-.top-links { position: absolute; right: 0; top: -6px; display: flex; gap: 6px; }
-.top-links a, .top-links button { /* [← 이전] [🏠 홈] */
-  color: #fff; font-size: 13px; text-decoration: none; background: rgba(255,255,255,.14);
-  border: 0; border-radius: 999px; padding: 6px 12px; cursor: pointer; font-family: inherit;
+.top-links { position: absolute; right: 0; top: 16px; display: flex; gap: 8px; }
+.top-links a, .top-links button {
+  color: #fff; font-size: 14px; font-weight: 700; text-decoration: none; background: rgba(255,255,255,.16);
+  border: 1px solid rgba(255,255,255,.28); border-radius: 999px; padding: 0 14px; height: 36px; display: inline-flex; align-items: center; cursor: pointer; font-family: inherit; white-space: nowrap;
 }
 
 main { margin-top: -14px; position: relative; }
