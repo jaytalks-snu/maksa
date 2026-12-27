@@ -87,7 +87,7 @@
 
   // ───────── 영수증 사진 ─────────
   // 폰으로 찍은 큰 사진을 가로·세로 1400px 이하 JPEG으로 줄여서 올립니다. (보통 200~400KB)
-  TM.compressImage = function (file) {
+  TM.compressImage = function (file, maxSide, quality) {
     return new Promise(function (resolve, reject) {
       var reader = new FileReader();
       reader.onerror = function () { reject(new Error('사진을 읽지 못했어요.')); };
@@ -95,7 +95,7 @@
         var img = new Image();
         img.onerror = function () { reject(new Error('사진을 열지 못했어요. 다른 사진을 선택해주세요.')); };
         img.onload = function () {
-          var max = 1400, w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
+          var max = maxSide || 1400, w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
           var k = Math.min(1, max / Math.max(w, h));
           var c = document.createElement('canvas');
           c.width = Math.max(1, Math.round(w * k));
@@ -104,7 +104,7 @@
           ctx.fillStyle = '#fff';
           ctx.fillRect(0, 0, c.width, c.height);
           ctx.drawImage(img, 0, 0, c.width, c.height);
-          resolve(c.toDataURL('image/jpeg', 0.72));
+          resolve(c.toDataURL('image/jpeg', quality || 0.72));
         };
         img.src = reader.result;
       };
@@ -385,7 +385,7 @@
   // 홈 화면 앱은 닫아도 메모리에 남아 옛 화면을 그대로 보여줄 때가 있어요. 앱을 열거나 다시 켤 때마다 version.json 을 확인해서,
   // 지금 화면과 다르면 "새 버전이 있어요" 안내를 띄워요. 입력 중인 내용이 사라지지 않도록 저절로 새로고침하지는 않아요.
   // 업데이트할 때마다 version.json 의 v 와 아래 숫자를 같은 값으로 올려요.
-  TM.VERSION = '82';
+  TM.VERSION = '86';
   var lastCheck = 0;
   TM.checkVersion = function (force) {
     if (typeof document === 'undefined' || typeof fetch !== 'function') return Promise.resolve(false);

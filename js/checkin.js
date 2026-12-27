@@ -174,7 +174,7 @@
         m.checkins.map(function (c) { return '<span class="chip' + (c.name === S.me ? ' me' : '') + '">' + esc(c.name) + '</span>'; }).join('') + '</div></div>';
       return th;
     }
-    var how = m.confirmedBy === 'auto' ? '응답 기한이 지나 자동으로 확정됐어요.' : '모두 확인해서 확정됐어요.';
+    var how = m.confirmedBy === 'auto' ? '응답 기한이 지나 자동으로 확정됐어요.' : m.confirmedBy === 'onsite' ? '현장에서 함께 확인해 확정됐어요. 금액이 이상하면 총무에게 말해 주세요.' : '모두 확인해서 확정됐어요.';
     var h = '<div class="banner ok"><b>✓ 확정됐어요.</b> ' + how + '</div>';
     if (mine) h += myAmountCard(m, mine) + balanceCard(m, mine);
     else h += identifyCard(m);
@@ -198,7 +198,10 @@
       case 'confirmed': h = viewConfirmed(m); break;
       default: h = '<div class="card"><div class="empty">취소된 식사예요.</div></div>';
     }
-    app.innerHTML = h + navLinks();
+    var standalone = false;
+    try { standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true; } catch (e) { standalone = false; }
+    var appHint = standalone ? '' : '<p class="hint" id="app-hint" style="margin:0 0 8px;text-align:center">📱 홈 화면에 설치한 \'막사정산\' 앱이 있다면, 앱을 열어서 보면 이름과 잔액이 바로 나와 더 편해요.</p>';
+    app.innerHTML = appHint + h + navLinks();
   }
 
   // 어느 상태에서든 이 화면에서 나갈 수 있게, 맨 아래에 항상 보여요.

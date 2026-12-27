@@ -223,7 +223,7 @@
 
   function shareText(m) {
     return TM.fmtDate(m.date) + (m.place ? ' ' + m.place : '') + ' 식사 정산이에요.\n' +
-      (m.status === 'open' ? '참석 체크인 👉 ' : '내 몫 확인하고, 이의가 있으면 알려 주세요 👉 ') + checkinUrl(m);
+      (m.status === 'open' ? '참석 체크인 👉 ' : '내 몫 확인하고, 이의가 있으면 알려 주세요.\n홈 화면의 \'막사정산\' 앱을 열면 \'승인할 식사가 있어요\'가 보여요.\n앱이 없으면 👉 ') + checkinUrl(m);
   }
 
   // 확인 현황 요약: 몇 명이 확인했고, 아직 안 한 사람이 누구인지 맨 위에 크게 보여줘요.
@@ -251,12 +251,12 @@
     return TM.copy(txt).then(function () { TM.toast(copiedMsg); }, function () { TM.toast('복사하지 못했어요.', true); });
   }
   function personText(m, name) {
-    return name + '님, ' + TM.fmtDate(m.date) + (m.place ? ' ' + m.place : '') + ' 식사 정산 확인 부탁드려요.\n내 몫 확인하고, 이의가 있으면 알려 주세요 👉 ' + checkinUrl(m);
+    return name + '님, ' + TM.fmtDate(m.date) + (m.place ? ' ' + m.place : '') + ' 식사 정산 확인 부탁드려요.\n내 몫 확인하고, 이의가 있으면 알려 주세요.\n홈 화면의 \'막사정산\' 앱을 열면 \'승인할 식사가 있어요\'가 보여요.\n앱이 없으면 👉 ' + checkinUrl(m);
   }
   function waitingText(m) {
     var wait = waitingNames(m);
     return TM.fmtDate(m.date) + (m.place ? ' ' + m.place : '') + ' 식사 정산 확인 부탁드려요.\n' +
-      wait.join(', ') + '님, 내 몫 확인하고, 이의가 있으면 알려 주세요 👉 ' + checkinUrl(m);
+      wait.join(', ') + '님, 내 몫 확인하고, 이의가 있으면 알려 주세요.\n홈 화면의 \'막사정산\' 앱을 열면 \'승인할 식사가 있어요\'가 보여요.\n앱이 없으면 👉 ' + checkinUrl(m);
   }
 
   function approvalList(m) {
@@ -626,7 +626,7 @@
         ? '<p class="hint" style="margin:0 0 8px">총무: <b>' + esc(me) + '</b> (나) · 시작하면 총무로 기록되고, 마감까지 책임져요.</p>'
         : '<label class="field" for="nm-org">내 이름 (식사를 시작하는 사람이 총무예요)</label><select id="nm-org"><option value="">이름 선택</option>' +
           d.members.map(function (n) { return '<option value="' + esc(n) + '"' + (n === nm.organizer ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select>') +
-      '<label class="field" for="nm-place">장소 (선택)</label><input type="text" id="nm-place" maxlength="40" placeholder="예) 야탑 칼국수" value="' + esc(nm.place) + '">' +
+      '<label class="field" for="nm-place">장소 (선택)</label><input type="text" id="nm-place" maxlength="40" placeholder="예) 야탑 칼국수" value="' + esc(nm.place) + '">' + placeChips('pick-newplace', nm.place) +
       '<details class="opt" style="margin-top:8px"><summary>날짜·메모 바꾸기</summary>' +
       '<label class="field" for="nm-date">날짜</label><input type="date" id="nm-date" value="' + esc(nm.date) + '">' +
       '<label class="field" for="nm-memo">메모 (선택)</label><input type="text" id="nm-memo" maxlength="100" placeholder="예) 시월 정기모임" value="' + esc(nm.memo) + '"></details>' +
@@ -690,6 +690,34 @@
   }
 
   // ───────── 식사 패널 ─────────
+  // 지난 식사에서 쓴 장소를 자주 간 순서로 (취소된 식사 제외, 최대 6곳)
+  function recentPlaces() {
+    var cnt = {}, last = {};
+    ((S.data && S.data.meals) || []).forEach(function (m) {
+      var pl = String(m.place || '').trim();
+      if (!pl || m.status === 'cancelled') return;
+      cnt[pl] = (cnt[pl] || 0) + 1;
+      var k = (m.date || '') + '|' + (m.createdAt || '');
+      if (!last[pl] || k > last[pl]) last[pl] = k;
+    });
+    return Object.keys(cnt).sort(function (a, b) { return cnt[b] - cnt[a] || (last[b] < last[a] ? -1 : last[b] > last[a] ? 1 : 0); }).slice(0, 6);
+  }
+  function placeChips(act, cur) {
+    var list = recentPlaces();
+    if (!list.length) return '';
+    return '<div class="chips" style="margin:6px 0 0">' + list.map(function (pl) {
+      return '<button type="button" class="chip' + (pl === cur ? ' on' : '') + '" data-act="' + act + '" data-v="' + esc(pl) + '">' + esc(pl) + '</button>';
+    }).join('') + '</div>';
+  }
+  function placeCard(m) {
+    var cur = UI.placeEdit && UI.placeEdit.id === m.id ? UI.placeEdit.value : (m.place || '');
+    return '<div class="card"><h2>장소 <span class="count" id="place-now">' + (m.place ? esc(m.place) : '미정') + '</span></h2>' +
+      '<details class="opt"' + (UI.placeEdit && UI.placeEdit.id === m.id ? ' open' : '') + '><summary>장소 ' + (m.place ? '바꾸기' : '정하기') + '</summary>' +
+      '<label class="field" for="pl-edit">장소</label><input type="text" id="pl-edit" maxlength="40" placeholder="예) 야탑 칼국수" value="' + esc(cur) + '">' +
+      placeChips('pick-place', cur) +
+      '<div class="btn-row"><button class="btn sm" data-act="save-place">장소 저장</button></div></details></div>';
+  }
+
   function backLink() {
     return '<p style="margin:0 0 12px"><a href="#" data-act="home" style="color:var(--court-2);font-weight:700;text-decoration:none">← 목록으로</a></p>';
   }
@@ -700,7 +728,8 @@
     if (!sc) return '';
     if (sc.state === 'busy') return '<p class="hint" style="margin:6px 0 0">영수증에서 금액을 읽는 중… (기다리지 않고 바로 입력해도 돼요)</p>';
     var list = sc.list || [];
-    if (!list.length) return '';
+    if (sc.state === 'fail') return '<p class="hint" style="margin:6px 0 0">영수증 금액을 읽지 못했어요. 금액을 직접 입력해 주세요. (사진은 그대로 저장돼요)</p>';
+    if (!list.length) return sc.state === 'done' ? '<p class="hint" style="margin:6px 0 0">영수증에서 금액을 읽지 못했어요. 금액을 직접 입력해 주세요. (글씨가 선명하고 영수증 전체가 보이게 찍으면 잘 읽혀요)</p>' : '';
     var cur = Number(UI.total) || 0;
     if (cur && list.indexOf(cur) >= 0) return '<p class="hint" style="margin:6px 0 0">✓ 영수증에서 읽은 금액과 같아요.</p>';
     var btns = list.map(function (v) { return '<button type="button" class="btn ghost sm" data-act="use-scan" data-v="' + v + '">' + won(v) + ' 사용</button>'; }).join(' ');
@@ -927,10 +956,10 @@
       '</details>' +
       '<div class="preview" id="preview"></div>' +
       '<div id="block-box"></div>' +
-      '<div class="btn-row"><button class="btn" id="close-btn" data-act="close" disabled>금액 확정 · 확인 요청</button></div>' +
-      '<p class="hint">체크한 사람끼리 똑같이 나눠요. 참석자에게 확인 요청이 가고, 이의가 없으면 대기시간이 지난 뒤 각자 모임통장 잔액에서 차감돼요.</p></div>' +
-      '<div class="card"><p class="hint" style="margin:0 0 8px">잘못 시작했거나 시험 삼아 열어 본 식사라면 취소하세요. 장부에 남지 않아요.</p>' +
-      '<div class="btn-row"><button class="btn danger" data-act="cancel">이 식사 기록 취소</button></div></div>';
+      '<div class="btn-row" style="margin-top:14px"><button class="btn" id="close-onsite-btn" data-act="close" data-onsite="1" disabled>현장 확인</button><button class="btn" id="close-btn" data-act="close" data-onsite="0" disabled>나중에 확인</button></div>' +
+      '<p class="hint" id="close-hint" style="margin:6px 0 0"><b>현장 확인</b>: 여기 계신 분들이 영수증과 금액을 함께 봤다면 누르세요. 확인 요청 없이 바로 확정돼요. <b>나중에 확인</b>: 참석자에게 확인 요청이 가고, 이의가 없으면 대기시간이 지난 뒤 잔액에서 차감돼요. 둘 다 홈의 최근 식사에서 다시 열어 고칠 수 있어요.</p>' +
+      '<div class="btn-row" style="margin-top:14px"><button class="btn danger" data-act="cancel">이 식사 취소</button></div>' +
+      '<p class="hint" style="margin:6px 0 0">잘못 시작했거나 시험 삼아 열어 본 식사라면 취소하세요. 장부에 남지 않아요.</p></div>';
     return h;
   }
 
@@ -967,7 +996,7 @@
         '<div class="btn-row"><button class="btn danger" data-act="cancel">기록 취소</button></div></div>';
       return h;
     }
-    var how = m.confirmedBy === 'auto' ? '이의 없이 기한이 지나 자동 확정' : '전원 확인으로 확정';
+    var how = m.confirmedBy === 'auto' ? '이의 없이 기한이 지나 자동 확정' : m.confirmedBy === 'onsite' ? '현장에서 함께 확인해 확정' : '전원 확인으로 확정';
     h += '<div class="banner ok"><b>✓ 확정됐어요.</b> ' + how + '</div>';
     h += '<div class="card"><h2>' + esc(TM.fmtDate(m.date)) + (m.place ? ' · ' + esc(m.place) : '') + '</h2>' +
       amountInfo(m) + fundLine(m) + '<p class="hint" style="margin:0 0 6px">총 ' + won(m.total) + ' · ' + m.count + '명 · 인당 ' + TM.mealPerText(m) + ' · 각자 잔액에서 차감됐어요</p>' + approvalList(m) +
@@ -979,12 +1008,8 @@
   function viewMeal() {
     var m = active();
     if (!m) { S.mode = 'home'; return viewHome(); }
-    switch (m.status) {
-      case 'open': return viewOpen(m);
-      case 'closed': return viewClosed(m);
-      case 'disputed': return viewDisputed(m);
-      case 'confirmed': return viewConfirmed(m);
-    }
+    var vh = m.status === 'open' ? viewOpen(m) : m.status === 'closed' ? viewClosed(m) : m.status === 'disputed' ? viewDisputed(m) : m.status === 'confirmed' ? viewConfirmed(m) : null;
+    if (vh !== null) { var bi = vh.indexOf('</p>'); return bi < 0 ? vh : vh.slice(0, bi + 4) + placeCard(m) + vh.slice(bi + 4); }
     S.mode = 'home';
     return viewHome();
   }
@@ -1022,6 +1047,11 @@
   }
 
   function updatePreview() {
+    updatePreview0();
+    var b1 = document.getElementById('close-btn'), b2 = document.getElementById('close-onsite-btn');
+    if (b1 && b2) b2.disabled = b1.disabled;
+  }
+  function updatePreview0() {
     var pv = document.getElementById('preview');
     var btn = document.getElementById('close-btn');
     var m = active();
@@ -1038,7 +1068,12 @@
     if (th) th.textContent = UI.treatFrom === 'balance'
       ? '쏜 사람은 함께 드신 분 중에서 골라야 해요. 쏜 금액과 자기 몫이 그 분 잔액에서 차감되고, 그 분이 확인하면 확정돼요.'
       : '쏜 사람이 본인 카드로 따로 낸 금액이에요. 총액에서 빼고 나머지만 참석자들이 나눠요. 전액이면 아무도 차감되지 않고 바로 확정돼요.';
-    btn.textContent = total > 0 && treat >= total && !fromBal ? '쏨으로 기록 (차감 없음)' : '금액 확정 · 확인 요청';
+    var isTreatAll = total > 0 && treat >= total && !fromBal;
+    btn.textContent = isTreatAll ? '쏨으로 기록 (차감 없음)' : '나중에 확인';
+    var ob = document.getElementById('close-onsite-btn');
+    if (ob) ob.style.display = isTreatAll ? 'none' : '';
+    var chh = document.getElementById('close-hint');
+    if (chh) chh.style.display = isTreatAll ? 'none' : '';
     if (!names.length) { pv.textContent = '함께 드신 분을 골라주세요.'; btn.disabled = true; return; }
     if (!(total > 0)) { pv.textContent = '총액을 입력하면 인당 금액이 계산돼요.'; btn.disabled = true; return; }
     if (treat > total) { pv.textContent = '쏜 금액이 영수증 총액보다 커요.'; btn.disabled = true; return; }
@@ -1209,6 +1244,21 @@
         break;
       }
 
+      case 'pick-newplace': UI.newMeal.place = b.getAttribute('data-v') || ''; render(); break;
+      case 'pick-place': {
+        var pm = active(); if (!pm) break;
+        UI.placeEdit = { id: pm.id, value: b.getAttribute('data-v') || '' };
+        var pe = document.getElementById('pl-edit'); if (pe) pe.value = UI.placeEdit.value;
+        break;
+      }
+      case 'save-place': {
+        var sm = active(); if (!sm) break;
+        var pv = UI.placeEdit && UI.placeEdit.id === sm.id ? UI.placeEdit.value : (document.getElementById('pl-edit') || {}).value;
+        var pe2 = document.getElementById('pl-edit'); if (pe2) pv = pe2.value;
+        UI.placeEdit = null;
+        run(pinPost('setPlace', { mealId: sm.id, place: String(pv || '').trim() }), '장소를 고쳤어요.');
+        break;
+      }
       case 'use-scan': {
         var uv = String(Number(b.getAttribute('data-v')) || '');
         if (!uv) break;
@@ -1281,6 +1331,8 @@
         if (!m.organizer) { TM.toast('총무가 정해지지 않았어요. 위에서 총무를 골라 주세요.', true); return; }
         if (names.indexOf(m.organizer) < 0) { TM.toast('총무 ' + m.organizer + '님이 함께 드신 분에 없어요. 총무를 넘기거나 함께 드신 분에 넣어 주세요.', true); return; }
         if (false && !confirm('총무로 기록된 ' + m.organizer + '님이 함께 드신 분에 없어요.\n총무는 식사하는 사람 중에서 정하는 게 규칙이에요. 그래도 마감할까요?')) return;
+        var isOnsite = b.getAttribute('data-onsite') === '1' && !(pay === 0 && !fromBal) && !holding;
+        if (isOnsite) msg = msg.replace(/마감하고 확인 요청을 보낼까요\?|마감할까요\?|그래도 지금 마감할까요\?/, '').replace(/\s+$/, '') + '\n\n지금 여기서 금액을 확인한 분: ' + names.join(', ') + '\n확인 요청 없이 바로 확정하고 잔액에서 차감할까요?';
         if (cardName) msg = '결제 카드: ' + cardName + '\n' + msg;
         if (payerName) msg = payerName + '님이 본인 카드로 먼저 냄 (대납) → 마감 뒤 모임통장에서 돌려줘야 해요\n' + msg;
         if (!confirm(msg)) return;
@@ -1288,14 +1340,18 @@
           ? pinPost('uploadReceipt', { mealId: m.id, image: UI.receipt }).then(function () { UI.receipt = null; })
           : Promise.resolve())
           .then(function () {
-            return pinPost('closeMeal', { mealId: m.id, names: names, total: total, treat: treat, treater: treater, treatFrom: fromBal ? 'balance' : 'own', card: cardName, payer: payerName, force: sf.soft.length > 0, hold: holding });
+            return pinPost('closeMeal', { mealId: m.id, names: names, total: total, treat: treat, treater: treater, treatFrom: fromBal ? 'balance' : 'own', card: cardName, payer: payerName, force: sf.soft.length > 0, hold: holding, onsite: isOnsite });
           })
           .then(function (res) {
             if (res && res.needTopup && !res.held) throw new Error('잔액이 부족한 사람이 있어요: ' + res.needTopup.map(function (x) { return x.name; }).join(', ') + '. 충전을 먼저 기록해 주세요.');
             UI.treat = ''; UI.treater = ''; UI.treaterOther = false; UI.treatFrom = 'own'; UI.card = ''; UI.payer = '';
             return res;
           });
-        run(job, holding ? '금액을 저장해 뒀어요. 충전이 기록되면 다시 마감해 주세요.' : pay === 0 && !fromBal ? '쏨으로 기록했어요.' : '확인 요청을 보냈어요.');
+        run(job, holding ? '금액을 저장해 뒀어요. 충전이 기록되면 다시 마감해 주세요.' : pay === 0 && !fromBal ? '쏨으로 기록했어요.' : isOnsite ? '현장 확인으로 확정했어요.' : '확인 요청을 보냈어요. 아직 답 없는 분은 홈의 이 식사에서 문자로 알릴 수 있어요.').then(function (res) {
+          // 마감이 끝나면 식사 화면을 닫고 홈(최근 식사)으로 돌아가요. 충전 대기·잔액 부족으로 막힌 경우는 그대로 둬요.
+          var mm = (S.data && S.data.meals || []).filter(function (x) { return x.id === m.id; })[0];
+          if (mm && (mm.status === 'confirmed' || mm.status === 'closed')) { S.mode = 'home'; S.activeId = ''; TM.store.del('active'); render(); popMealState(); }
+        });
         break;
       }
 
@@ -1632,6 +1688,7 @@
     } else if (t.id === 'audit-toss') { var dgT = t.value.replace(/[^\d-]/g, ''); UI.audit = UI.audit || {}; UI.audit.toss = dgT; var nT = dgT.replace(/^-?/, ''); t.value = (dgT.charAt(0) === '-' ? '-' : '') + nT.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
     } else if (t.id === 'audit-memo') { UI.audit = UI.audit || {}; UI.audit.memo = t.value;
     } else if (t.id === 'nm-place') UI.newMeal.place = t.value;
+    else if (t.id === 'pl-edit') { var am = active(); if (am) UI.placeEdit = { id: am.id, value: t.value }; }
     else if (t.id === 'nm-memo') UI.newMeal.memo = t.value;
     else if (t.id === 'ntc-text') UI.ntc.text = t.value;
     else if (t.id === 'treater') { UI.treater = t.value; updatePreview(); }
@@ -1672,16 +1729,19 @@
     if (t.id === 'receipt-file' && t.files && t.files[0]) {
       var st1 = document.getElementById('receipt-status');
       if (st1) st1.textContent = '사진을 줄이는 중…';
-      TM.compressImage(t.files[0]).then(function (url) {
+      var rfile = t.files[0];
+      TM.compressImage(rfile).then(function (url) {
         UI.receipt = url;
         UI.scan = { state: 'busy', list: [] };
         updatePreview(); refreshScan();
-        // 인식은 뒤에서 따로 돌려요. 실패하거나 늦어도 총무는 그냥 직접 입력하면 돼요.
-        TM.post('scanReceipt', { pin: S.pin, image: url }).then(function (r) {
+        // 인식은 뒤에서 따로 돌려요. 저장용 사진은 가볍게, 글자 읽기용은 더 크고 선명하게 따로 만들어 보내요.
+        TM.compressImage(rfile, 2400, 0.85).catch(function () { return url; }).then(function (big) {
+          return TM.post('scanReceipt', { pin: S.pin, image: big });
+        }).then(function (r) {
           if (UI.receipt !== url) return; // 그 사이 다른 사진을 골랐으면 버려요
-          UI.scan = { state: 'done', list: (r && r.candidates) || [] };
+          UI.scan = r && r.error ? { state: 'fail', list: [] } : { state: 'done', list: (r && r.candidates) || [] };
           refreshScan();
-        }).catch(function () { if (UI.receipt === url) { UI.scan = null; refreshScan(); } });
+        }).catch(function () { if (UI.receipt === url) { UI.scan = { state: 'fail', list: [] }; refreshScan(); } });
       }).catch(function (err) { TM.toast(err.message, true); updatePreview(); });
     }
     else if (t.id === 'tp-name') UI.topup.name = t.value;
