@@ -636,7 +636,7 @@
     var act = b.getAttribute('data-act');
     if (act === 'go') {
       var gv = b.getAttribute('data-v');
-      var want = /^(personal|ledger|history|topup|donate)$/.test(gv) ? '#' + gv : '';
+      var want = /^(personal|ledger|history|status|contact|topup|donate)$/.test(gv) ? '#' + gv : '';
       location.hash = want;
       return;
     }
