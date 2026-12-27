@@ -318,6 +318,10 @@
   };
 
   // 같은 폴더의 다른 페이지 주소 (GitHub Pages 하위 경로에서도 동작)
+  // 각 페이지 맨 위의 "← 이전" 버튼 (홈이나 바로 전 화면으로)
+  TM.backTop = function (href, label) {
+    return '<div class="view-head"><a class="btn ghost sm" id="back-top" href="' + TM.esc(href) + '">← ' + TM.esc(label) + '</a></div>';
+  };
   TM.pageUrl = function (file, query) {
     var base = location.href.split('#')[0].split('?')[0];
     base = base.substring(0, base.lastIndexOf('/') + 1);
@@ -385,7 +389,7 @@
   // 홈 화면 앱은 닫아도 메모리에 남아 옛 화면을 그대로 보여줄 때가 있어요. 앱을 열거나 다시 켤 때마다 version.json 을 확인해서,
   // 지금 화면과 다르면 "새 버전이 있어요" 안내를 띄워요. 입력 중인 내용이 사라지지 않도록 저절로 새로고침하지는 않아요.
   // 업데이트할 때마다 version.json 의 v 와 아래 숫자를 같은 값으로 올려요.
-  TM.VERSION = '91';
+  TM.VERSION = '92';
   var lastCheck = 0;
   TM.checkVersion = function (force) {
     if (typeof document === 'undefined' || typeof fetch !== 'function') return Promise.resolve(false);

@@ -388,3 +388,8 @@ a { color: var(--court-2); }
 .sub-h { margin: 0 0 8px; font-size: 16px; }
 .card > .hist-sep:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
 .card > .hist-sep:first-child > .sub-h { display: none; }
+.view-head a.btn { text-decoration: none; display: inline-block; }
+.acct-box { background: var(--wait-bg); border-radius: 12px; padding: 12px 14px; margin: 0 0 12px; text-align: center; }
+.acct-bank { font-size: 14px; color: var(--muted); font-weight: 700; }
+.acct-num { font-size: 24px; font-weight: 800; letter-spacing: .5px; margin: 2px 0; word-break: break-all; }
+.acct-holder { font-size: 14px; color: var(--muted); }

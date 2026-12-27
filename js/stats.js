@@ -121,7 +121,7 @@
     if (!st.mealCount && !st.donList.length) {
       h += '<div class="empty">아직 확정된 식사가 없어요.</div></div>';
       h += '<p class="footer-links"><a href="' + esc(TM.pageUrl('ledger.html')) + '">식사 장부</a><a href="' + esc(TM.pageUrl('index.html')) + '">처음으로</a></p>';
-      app.innerHTML = h;
+      app.innerHTML = TM.backTop(TM.pageUrl('index.html') + '#ledger', '장부 및 통계') + h;
       return;
     }
     if (!st.mealCount) h += '<div class="empty" style="margin-top:8px">이 기간에는 확정된 식사가 없어요.</div></div>';
@@ -167,7 +167,7 @@
     }
     h += '<p class="hint center">확정된 식사만 센 순위예요. 충전금이나 잔액 순위는 따로 보여주지 않아요.</p>';
     h += '<p class="footer-links"><a href="' + esc(TM.pageUrl('ledger.html')) + '">식사 장부</a><a href="' + esc(TM.pageUrl('index.html')) + '">처음으로</a></p>';
-    app.innerHTML = h;
+    app.innerHTML = TM.backTop(TM.pageUrl('index.html') + '#ledger', '장부 및 통계') + h;
   }
 
   app.addEventListener('change', function (e) {

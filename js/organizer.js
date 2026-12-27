@@ -283,7 +283,7 @@
 
   // ───────── 로그인 ─────────
   function viewLogin() {
-    return '<div class="card"><h2>총무 확인</h2><p class="hint" style="margin:0 0 12px">구글 시트 “설정” 탭의 총무PIN(충전·명단까지 관리하는 관리자는 관리자PIN)을 입력해주세요. 이 기기에만 저장돼요.</p>' +
+    return TM.backTop(TM.pageUrl('index.html'), '홈') + '<div class="card"><h2>총무 확인</h2><p class="hint" style="margin:0 0 12px">구글 시트 “설정” 탭의 총무PIN(충전·명단까지 관리하는 관리자는 관리자PIN)을 입력해주세요. 이 기기에만 저장돼요.</p>' +
       '<input type="password" id="pin" inputmode="numeric" autocomplete="off" placeholder="총무 PIN">' +
       '<div class="btn-row"><button class="btn" data-act="login">들어가기</button></div></div>' +
       '<p class="footer-links"><a href="' + esc(TM.pageUrl('index.html')) + '">처음으로</a></p>';
@@ -611,7 +611,7 @@
   }
 
   function viewHome() {
-    var d = S.data, nm = UI.newMeal, h = '';
+    var d = S.data, nm = UI.newMeal, h = TM.backTop(TM.pageUrl('index.html'), '홈');
     // 식사를 시작하는 사람이 곧 총무예요. 이 폰에 가입된 내 이름이 있으면 그 이름으로 고정하고, 없으면 먼저 이름을 골라야 해요.
     var me = myMember();
     h += '<p class="hint" style="margin:0 0 8px">' + (isAdmin() ? '관리자로 들어왔어요 · 충전·환급, 명단, 연락처 승인도 할 수 있어요.' : isPayer() ? '결제 담당으로 들어왔어요 · 입금을 확인해 충전을 기록할 수 있어요. 환급과 명단 관리는 관리자가 해요.' : '총무로 들어왔어요 · 충전·환급과 명단 관리는 관리자나 결제 담당이 해요.') + '</p>';

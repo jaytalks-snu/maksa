@@ -201,7 +201,7 @@
     var standalone = false;
     try { standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true; } catch (e) { standalone = false; }
     var appHint = standalone ? '' : '<p class="hint" id="app-hint" style="margin:0 0 8px;text-align:center">📱 홈 화면에 설치한 \'막사정산\' 앱이 있다면, 앱을 열어서 보면 이름과 잔액이 바로 나와 더 편해요.</p>';
-    app.innerHTML = appHint + h + navLinks();
+    app.innerHTML = TM.backTop(TM.pageUrl('index.html'), '홈') + appHint + h + navLinks();
   }
 
   // 어느 상태에서든 이 화면에서 나갈 수 있게, 맨 아래에 항상 보여요.

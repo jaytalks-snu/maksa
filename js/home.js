@@ -272,7 +272,7 @@
   }
   // 개인정산 맨 아래: 앱 알려주기(QR)와 이름 바꾸기
   function personalFooter(d, me) {
-    var h = '<p class="footer-links" style="margin:6px 0 0"><a href="qr.html" data-qr>앱 알려주기 (QR)</a></p>';
+    var h = '';
     // 연락처 등록이 끝난 이름은 이 폰에서 다른 이름으로 바꿀 수 없어요. (이름을 잘못 골랐다면 관리자에게)
     if (isLocked(d, me)) {
       TM.store.set('locked', me);
@@ -312,24 +312,34 @@
     if (!isFinite(t)) return 0;
     return Math.max(0, Math.floor((Date.now() - t) / 86400000));
   }
+  // 계좌 정보를 맨 위 큰 칸으로: 은행 · 계좌번호 · 예금주
+  function acctBox(st) {
+    var info = String(st.donateInfo || '').trim();
+    if (!info) return '';
+    var num = (info.match(/\d{2,6}-\d{2,6}-\d{2,8}(-\d+)?/) || [''])[0];
+    if (!num) return '<div class="acct-box"><div class="acct-holder">' + esc(info).replace(/\n/g, '<br>') + '</div></div>';
+    var holder = (info.split(/예금주\s*:?\s*/)[1] || '').split('\n')[0].trim();
+    if ((holder.match(/\)/g) || []).length > (holder.match(/\(/g) || []).length) holder = holder.replace(/\)\s*$/, '');
+    return '<div class="acct-box"><div class="acct-bank">' + esc(donBank(st)) + '</div><div class="acct-num">' + esc(num) + '</div>' + (holder ? '<div class="acct-holder">예금주 ' + esc(holder) + '</div>' : '') + '</div>';
+  }
+  var SEND_HELP = '토스는 받는 계좌와 금액이 채워진 채로 열려요. 확인하고 직접 보내세요(안 채워지면 복사된 계좌를 붙여 넣으세요). 카카오페이는 계좌번호가 복사되고 앱으로 이동해요. 다른 은행 앱을 쓰시면 "계좌번호만 복사"를 누르고 그 앱에서 붙여 넣으세요. 카카오페이에서 "연결할 수 없는 화면" 안내가 뜨면 확인을 누르고 송금 → 계좌송금에 붙여 넣으세요.';
+  function sendButtons(kind) {
+    return '<div class="btn-row" style="flex-direction:column;align-items:stretch"><button class="btn" data-act="don-go" data-kind="' + kind + '" data-app="toss">토스로 바로 송금하기 (추천)</button><button class="btn ghost" data-act="don-go" data-kind="' + kind + '" data-app="kakao">계좌 복사 후 카카오페이로 가기</button><button class="btn ghost" data-act="don-go" data-kind="' + kind + '" data-app="copy">계좌번호만 복사</button></div>';
+  }
   function topupCard(d, me) {
     var st = d.settings || {};
     var amt = S.tpAmt === null ? String(st.topup || 100000) : S.tpAmt;
     var b0 = (d.balances || {})[me] || { balance: 0, projected: 0, pending: 0 };
     var low = TM.lowFor(b0, st), fresh = TM.isNew(b0);
-    return '<div class="card"><h2>충전하기</h2>' +
-      (fresh
-        ? '<p class="hint" style="margin:0 0 8px">아직 충전이 없어요. 식사에 함께하실 때 충전해 주세요. 한 번에 ' + won(st.topup || 100000) + ' 정도를 권해요.</p>'
-        : low
-        ? '<p class="hint" style="margin:0 0 8px">잔액이 얼마 안 남았어요. 모임통장으로 송금한 뒤 여기에 기록하세요. 결제 담당이 입금을 확인하면 잔액에 반영돼요. 한 번에 ' + won(st.topup || 100000) + ' 정도를 권해요.</p>'
-        : '<p class="hint" style="margin:0 0 8px">잔액은 충분해요. 미리 충전하고 싶을 때만 펼쳐 보세요.</p>') +
-      pendingBox(d, me, '충전') +
-      '<details class="opt" id="tp-box"' + (S.tpOpen || low ? ' open' : '') + '><summary>충전하는 방법</summary>' +
-      '<label class="field" for="tp-amount">충전 금액 (원)</label><input type="tel" id="tp-amount" inputmode="numeric" value="' + esc(amt) + '">' +
+    return '<div class="card">' +
+      '<p class="hint" style="margin:0 0 8px">' + (fresh ? '아직 충전이 없어요. ' : low ? '잔액이 얼마 안 남았어요. ' : '잔액은 충분해요. 미리 충전하고 싶을 때만 보내세요. ') + (fresh || low ? '한 번에 ' + won(st.topup || 100000) + ' 정도를 권해요.' : '') + '</p>' +
+      pendingBox(d, me, '충전') + acctBox(st) +
+      '<div id="tp-box"><label class="field" for="tp-amount">충전 금액 (원)</label><input type="tel" id="tp-amount" inputmode="numeric" value="' + esc(amt) + '">' +
       '<div class="btn-row" style="margin:6px 0 0"><button class="btn sm ghost" data-act="tp-add" data-v="100000">+10만 원</button><button class="btn sm ghost" data-act="tp-add" data-v="50000">+5만 원</button><button class="btn sm ghost" data-act="tp-clear">지우기</button></div>' +
-      '<div class="btn-row" style="flex-direction:column;align-items:stretch"><button class="btn" data-act="don-go" data-kind="충전" data-app="toss">토스로 바로 송금하기 (추천)</button><button class="btn ghost" data-act="don-go" data-kind="충전" data-app="kakao">계좌 복사 후 카카오페이로 가기</button><button class="btn ghost" data-act="don-go" data-kind="충전" data-app="copy">계좌번호만 복사</button></div>' +
-      '<p class="hint" style="margin:6px 0 0">토스는 받는 계좌와 금액이 채워진 채로 열려요. 확인하고 직접 보내세요(안 채워지면 복사된 계좌를 붙여 넣으세요). 카카오페이는 계좌번호가 복사되고 앱으로 이동해요. 다른 은행 앱을 쓰시면 "계좌번호만 복사"를 누르고 그 앱에서 붙여 넣으세요. 카카오페이에서 "연결할 수 없는 화면" 안내가 뜨면 확인을 누르고 송금 → 계좌송금에 붙여 넣으세요. 보내고 돌아오면 "네, 보냈어요" 한 번이면 충전 신청이 기록돼요.' + (st.donateInfo ? '<br>' + esc(st.donateInfo).replace(/\n/g, '<br>') : '') + '</p>' +
-      '<p class="footer-links" style="margin:8px 0 0"><a href="#" data-act="topup-req">이미 보냈어요 · 확인 요청</a></p></details></div>';
+      sendButtons('충전') +
+      '<p class="hint" style="margin:6px 0 0">보내고 돌아오면 "네, 보냈어요" 한 번이면 충전 신청이 기록돼요.</p>' +
+      '<details class="opt" style="margin-top:6px"><summary>자세히 보기</summary><p class="hint" style="margin:6px 0 0">' + SEND_HELP + (st.donateInfo ? '<br>' + esc(st.donateInfo).replace(/\n/g, '<br>') : '') + '</p></details>' +
+      '<p class="footer-links" style="margin:8px 0 0"><a href="#" data-act="topup-req">이미 보냈어요 · 확인 요청</a></p></div></div>';
   }
 
   // ───────── 후원: 모임통장으로 보낸 뒤 기록하면, 결제 담당이 입금을 확인한 뒤에 공개돼요 ─────────
@@ -363,9 +373,9 @@
   function donateCard(d, me) {
     var st = d.settings || {}, fund = d.fund || { donated: 0, balance: 0 };
     var pend = pendingItems(d, me).some(function (x) { return x.kind === '후원'; });
-    var h = '<details class="opt fold" id="don-box"' + (S.donOpen || pend ? ' open' : '') + '><summary>후원하기</summary><div class="card">' +
-      '<p class="hint" style="margin:0 0 8px">기분 좋을 때 가볍게 보태 주세요. 후원금은 모임통장에 쌓였다가, 입금이 확인된 뒤에 시작하는 식사부터 먼저 쓰여요.' + (fund.donated > 0 ? ' 지금 남은 후원금 <b>' + won(fund.balance) + '</b>.' : '') + '</p>';
-    h += pendingBox(d, me, '후원');
+    var h = '<div id="don-box"><div class="card">' +
+      '<p class="hint" style="margin:0 0 8px">기분 좋을 때 가볍게 보태 주세요. 입금이 확인된 뒤 시작하는 식사부터 먼저 쓰여요.' + (fund.donated > 0 ? ' 지금 남은 후원금 <b>' + won(fund.balance) + '</b>.' : '') + '</p>';
+    h += pendingBox(d, me, '후원') + acctBox(st);
     h += '<label class="field" for="don-amount">후원 금액 (원)</label><input type="tel" id="don-amount" inputmode="numeric" placeholder="버튼을 누르면 올라가요" value="' + esc(S.donAmt) + '">' +
       '<div class="btn-row" style="margin:6px 0 0"><button class="btn sm ghost" data-act="don-add" data-v="10000">+1만 원</button><button class="btn sm ghost" data-act="don-add" data-v="5000">+5천 원</button><button class="btn sm ghost" data-act="don-clear">지우기</button></div>' +
       '<label class="field">이유 (선택)</label><div class="btn-row" style="margin:0 0 6px">' + DON_REASONS.map(function (r) {
@@ -376,9 +386,10 @@
           (d.members || []).filter(function (n) { return n !== me; }).map(function (n) { return '<option value="' + esc(n) + '"' + (S.donThanks === n ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select>' +
           '<p class="hint" style="margin:4px 0 0">그 분께 돈이 가는 것은 아니에요. 고마운 마음을 함께 남기는 거예요.</p>'
         : '') +
-      '<div class="btn-row" style="flex-direction:column;align-items:stretch"><button class="btn" data-act="don-go" data-kind="후원" data-app="toss">토스로 바로 송금하기 (추천)</button><button class="btn ghost" data-act="don-go" data-kind="후원" data-app="kakao">계좌 복사 후 카카오페이로 가기</button><button class="btn ghost" data-act="don-go" data-kind="후원" data-app="copy">계좌번호만 복사</button></div>' +
-      '<p class="hint" style="margin:6px 0 0">토스는 받는 계좌와 금액이 채워진 채로 열려요. 확인하고 직접 보내세요(안 채워지면 복사된 계좌를 붙여 넣으세요). 카카오페이는 계좌번호가 복사되고 앱으로 이동해요. 다른 은행 앱을 쓰시면 "계좌번호만 복사"를 누르고 그 앱에서 붙여 넣으세요. 카카오페이에서 "연결할 수 없는 화면" 안내가 뜨면 확인을 누르고 송금 → 계좌송금에 붙여 넣으세요. 보내고 돌아오면 "네, 보냈어요" 한 번이면 기록돼요.' + (st.donateInfo ? '<br>' + esc(st.donateInfo).replace(/\n/g, '<br>') : '') + '</p>' +
-      '<p class="footer-links" style="margin:8px 0 0"><a href="#" data-act="donate">이미 보냈어요 · 기록만 하기</a></p></div></details>';
+      sendButtons('후원') +
+      '<p class="hint" style="margin:6px 0 0">보내고 돌아오면 "네, 보냈어요" 한 번이면 기록돼요.</p>' +
+      '<details class="opt" style="margin-top:6px"><summary>자세히 보기</summary><p class="hint" style="margin:6px 0 0">' + SEND_HELP + (st.donateInfo ? '<br>' + esc(st.donateInfo).replace(/\n/g, '<br>') : '') + '</p></details>' +
+      '<p class="footer-links" style="margin:8px 0 0"><a href="#" data-act="donate">이미 보냈어요 · 기록만 하기</a></p></div></div>';
     return h + recentDonCard(d);
   }
 
@@ -510,7 +521,8 @@
     return bigCard('button', 'type="button" data-act="go" data-v="ledger"', '장부 및 통계', main, 'sm', lines, []);
   }
   function homeView(d, me) {
-    return noticeCard(d) + todoBox(d, me) + donPromptCard(d, me) + personalHomeCard(d, me) + orgHomeCard(d, me) + ledgerHomeCard(d);
+    return noticeCard(d) + todoBox(d, me) + donPromptCard(d, me) + personalHomeCard(d, me) + orgHomeCard(d, me) + ledgerHomeCard(d) +
+      '<p class="footer-links" style="margin:6px 0 0"><a href="qr.html" data-qr>앱 알려주기 (QR)</a></p>';
   }
   function backBar(title, to, toLabel) {
     return '<div class="view-head"><button type="button" class="btn ghost sm" data-act="go" data-v="' + (to || 'home') + '">← ' + (toLabel || '홈') + '</button><h2 class="view-title">' + title + '</h2></div>';
