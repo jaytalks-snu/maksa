@@ -971,7 +971,7 @@
       esc(m.autoConfirmAt) + '">' + esc(TM.timeLeft(m.autoConfirmAt)) + '</b> 뒤 자동 확정</p>' + approvalList(m) +
       (waitingNames(m).length ? '<div class="btn-row"><button class="btn" data-act="copy-waiting">아직 안 한 분께 문구 보내기</button></div>' : '') +
       '<div class="btn-row"><button class="btn ghost" data-act="copy-msg">단톡방에 문구 보내기</button></div>' +
-      '<div class="btn-row"><button class="btn ghost" data-act="reopen">참석자·금액 고치기 (다시 열기)</button></div>' +
+      '<div class="btn-row"><button class="btn ghost" data-act="reopen">고치기 (다시 열기)</button></div>' +
       '<div class="btn-row"><button class="btn danger" data-act="cancel">이 식사 삭제</button></div></div>';
     return h;
   }
@@ -980,7 +980,7 @@
     var h = backLink();
     h += '<div class="banner bad"><b>이의가 접수됐어요.</b> 내용을 확인하고 금액이나 참석자를 고친 뒤 다시 마감하세요.</div>';
     h += '<div class="card"><h2>이의 현황 <span class="count">총 ' + won(m.total) + ' · ' + m.count + '명</span></h2>' + amountInfo(m) + approvalList(m) +
-      '<div class="btn-row"><button class="btn" data-act="reopen">참석자·금액 고치기 (다시 열기)</button></div>' +
+      '<div class="btn-row"><button class="btn" data-act="reopen">고치기 (다시 열기)</button></div>' +
       '<div class="btn-row"><button class="btn danger" data-act="cancel">이 식사 삭제</button></div></div>';
     return h;
   }
@@ -994,7 +994,7 @@
         '<div class="chips">' + m.checkins.map(function (c) { return '<span class="chip">' + esc(c.name) + '</span>'; }).join('') + '</div>' +
         '<div class="btn-row"><button class="btn" data-act="home">확인했어요 (목록으로)</button></div>' +
         '<details class="opt" style="margin-top:10px"><summary>고치기 · 삭제</summary>' +
-        '<div class="btn-row"><button class="btn ghost" data-act="reopen">잘못됐어요 (다시 열기)</button></div>' +
+        '<div class="btn-row"><button class="btn ghost" data-act="reopen">고치기 (다시 열기)</button></div>' +
         '<div class="btn-row"><button class="btn danger" data-act="cancel">기록 삭제</button></div></details></div>';
       return h;
     }
@@ -1004,7 +1004,7 @@
       amountInfo(m) + fundLine(m) + '<p class="hint" style="margin:0 0 6px">총 ' + won(m.total) + ' · ' + m.count + '명 · 인당 ' + TM.mealPerText(m) + ' · 각자 잔액에서 차감됐어요</p>' + approvalList(m) +
       '<div class="btn-row"><button class="btn" data-act="home">확인했어요 (목록으로)</button></div>' +
       '<details class="opt" style="margin-top:10px"><summary>고치기 · 삭제</summary>' +
-      '<div class="btn-row"><button class="btn ghost" data-act="reopen">잘못됐어요 (다시 열기)</button></div>' +
+      '<div class="btn-row"><button class="btn ghost" data-act="reopen">고치기 (다시 열기)</button></div>' +
       '<div class="btn-row"><button class="btn danger" data-act="cancel">기록 삭제</button></div></details></div>';
     return h;
   }
