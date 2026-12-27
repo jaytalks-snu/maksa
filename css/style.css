@@ -362,3 +362,27 @@ body.working button:disabled { opacity: .75; }
 .card.notice .tx { display: flex; gap: 8px; align-items: flex-start; line-height: 1.45; }
 .card.notice .meta { margin-top: 6px; font-size: 13px; color: #7a6a1c; }
 @media (prefers-color-scheme: dark) { .card.notice { background: #3d3510; border-color: #7a6a1c; color: #fff1b8; } .card.notice .meta { color: #d9c565; } }
+
+/* 홈의 큰 카드 세 장 */
+a { color: var(--court-2); }
+@media (prefers-color-scheme: dark) { a { color: var(--ball); } .qr-link { color: var(--ball); } }
+.home-card { display: block; width: 100%; text-align: left; font: inherit; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 16px 18px; margin: 0 0 14px; cursor: pointer; text-decoration: none; -webkit-tap-highlight-color: transparent; }
+.home-card:active { transform: scale(.99); }
+.hc-row { display: flex; align-items: center; justify-content: space-between; }
+.hc-title { font-size: 18px; font-weight: 800; }
+.hc-title .count { font-size: 12px; font-weight: 600; color: var(--muted); margin-left: 6px; }
+.hc-go { font-size: 28px; line-height: 1; color: var(--muted); }
+.hc-main { display: block; font-size: 28px; font-weight: 800; margin: 6px 0 4px; letter-spacing: -.5px; }
+.hc-main.sm { font-size: 20px; }
+.hc-main.bad { color: var(--bad); }
+.hc-main.muted { color: var(--muted); font-size: 20px; }
+.hc-sub { display: block; font-size: 14px; color: var(--muted); }
+.hc-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.pill { font-size: 13px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: var(--wait-bg); color: var(--ink); }
+.pill.warn { background: var(--warn-bg); color: var(--warn); }
+.pill.bad { background: var(--bad-bg); color: var(--bad); }
+.view-head { display: flex; align-items: center; gap: 12px; margin: 0 0 12px; }
+.view-head .btn { flex: 0 0 auto; width: auto; margin: 0; }
+.view-title { margin: 0; font-size: 20px; }
+.hist-sep { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.sub-h { margin: 0 0 8px; font-size: 16px; }

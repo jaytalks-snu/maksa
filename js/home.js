@@ -138,7 +138,7 @@
 
   function histCard(d, me) {
     var b = (d.balances || {})[me] || { balance: 0 };
-    var h = '<div class="card"><h2>내 거래내역</h2>';
+    var h = '<div class="hist-sep"><h3 class="sub-h">내 거래내역</h3>';
     if (!S.hist) {
       return h + '<p class="hint" style="margin:0 0 8px">내 충전과, 내가 참석해서 내 몫이 차감된 식사만 보여요. 다른 사람의 식사 때문에 내 잔액이 줄지 않았는지 직접 확인해 보세요.</p>' +
         '<div class="btn-row"><button class="btn ghost" data-act="hist-open">내 거래내역 보기</button></div></div>';
@@ -222,27 +222,30 @@
     }).join('') + '</ul></div>';
   }
 
+  // 내가 확인해야 하는 식사가 있으면 가장 먼저 알려줘요. (홈과 개인정산 맨 위)
+  function todoList(d, me) {
+    return (d.meals || []).filter(function (m) {
+      return m.status === 'closed' && (m.checkins || []).some(function (c) { return c.name === me && c.approval === 'pending'; });
+    });
+  }
+  function todoBox(d, me) {
+    var todo = todoList(d, me);
+    if (!todo.length) return '';
+    return '<div class="card"><div class="banner warn" style="margin:0"><b>확인할 식사가 ' + todo.length + '건 있어요</b> <span style="font-weight:400">(이의가 없으면 자동 확정)</span><ul class="list" style="margin:8px 0 0">' +
+      todo.map(function (m) {
+        var c = m.checkins.filter(function (x) { return x.name === me; })[0];
+        return '<li><div class="who">' + esc(TM.fmtDate(m.date)) + (m.place ? ' · ' + esc(m.place) : '') +
+          '<div class="hint" style="margin:0;font-weight:400">내가 낼 금액 ' + won(c.amount) + (c.by === '총무' ? ' · 총무가 대신 체크인' : '') + '</div></div>' +
+          '<div class="right"><a class="btn sm" style="text-decoration:none" href="' + esc(TM.pageUrl('checkin.html', 'm=' + encodeURIComponent(m.id))) + '">확인하기</a></div></li>';
+      }).join('') + '</ul></div></div>';
+  }
   function meCard(d, me) {
     var st = d.settings || {};
     var b = (d.balances || {})[me] || { balance: 0, projected: 0, pending: 0 };
     var proj = TM.proj(b);
     var low = TM.lowFor(b, st);
     var left = TM.mealsLeft(proj, st);
-    // 내가 확인해야 하는 식사가 있으면 가장 먼저 알려줘요.
-    var todo = (d.meals || []).filter(function (m) {
-      return m.status === 'closed' && (m.checkins || []).some(function (c) { return c.name === me && c.approval === 'pending'; });
-    });
-    var h = '';
-    if (todo.length) {
-      h += '<div class="card"><div class="banner warn" style="margin:0"><b>확인할 식사가 ' + todo.length + '건 있어요</b> <span style="font-weight:400">(이의가 없으면 자동 확정)</span><ul class="list" style="margin:8px 0 0">' +
-        todo.map(function (m) {
-          var c = m.checkins.filter(function (x) { return x.name === me; })[0];
-          return '<li><div class="who">' + esc(TM.fmtDate(m.date)) + (m.place ? ' · ' + esc(m.place) : '') +
-            '<div class="hint" style="margin:0;font-weight:400">내가 낼 금액 ' + won(c.amount) + (c.by === '총무' ? ' · 총무가 대신 체크인' : '') + '</div></div>' +
-            '<div class="right"><a class="btn sm" style="text-decoration:none" href="' + esc(TM.pageUrl('checkin.html', 'm=' + encodeURIComponent(m.id))) + '">확인하기</a></div></li>';
-        }).join('') + '</ul></div></div>';
-    }
-    h += newsCard(d); // 확인할 식사 알림 바로 아래, 내 현황 위
+    var h = todoBox(d, me);
     h += '<div class="card"><div class="me-head"><h2>내 현황 <span class="count">' + esc(me) + '</span></h2><a class="qr-link" href="qr.html" data-qr>앱 알려주기 (QR)</a></div>';
     h += '<div class="stat-line"><div class="who" style="font-weight:700">모임통장 내 잔액</div>' +
       '<div class="right"><span class="amt"' + (b.balance < 0 ? ' style="color:var(--bad)"' : '') + '>' + won(b.balance) + '</span></div></div>';
@@ -268,12 +271,12 @@
     // 연락처 등록이 끝난 이름은 이 폰에서 다른 이름으로 바꿀 수 없어요. (이름을 잘못 골랐다면 관리자에게)
     if (isLocked(d, me)) {
       TM.store.set('locked', me);
-      h += '<p class="hint" style="margin:10px 0 0">이름이 잘못 선택됐다면 관리자에게 말해주세요.</p></div>';
+      h += '<p class="hint" style="margin:10px 0 0">이름이 잘못 선택됐다면 관리자에게 말해주세요.</p>';
     } else {
       if (TM.store.get('locked') === me) TM.store.del('locked');
-      h += '<p class="footer-links" style="margin:10px 0 0"><a href="#" data-act="notme">내 이름이 아닌가요?</a></p></div>';
+      h += '<p class="footer-links" style="margin:10px 0 0"><a href="#" data-act="notme">내 이름이 아닌가요?</a></p>';
     }
-    return h;
+    return h + histCard(d, me) + '</div>';
   }
 
   // ───────── 송금 뒤 "확인해 주세요" 메시지: 결제 담당·관리자에게 바로 보내요 ─────────
@@ -304,30 +307,6 @@
     if (!isFinite(t)) return 0;
     return Math.max(0, Math.floor((Date.now() - t) / 86400000));
   }
-  function orgCard(d, me) {
-    var mine = me ? (d.meals || []).filter(function (m) { return m.organizer === me && (m.status === 'open' || m.status === 'closed' || m.status === 'disputed'); }) : [];
-    var role = TM.store.get('orgRole') || '';
-    var canPay = role === 'admin' || role === 'payer';
-    var pay = canPay ? (d.topupReqs || []).length + (d.donations || []).filter(function (x) { return x.status === 'pending'; }).length : 0;
-    var late = mine.some(function (m) { return dayDiff(m.date) >= 3; });
-    var row = function (btn, cls, sub) {
-      return '<li style="display:block;border:0;padding:0 0 8px"><a class="btn ' + (cls || '') + '" style="display:block;text-align:center;text-decoration:none" href="organizer.html">' + btn + '</a>' +
-        (sub ? '<div class="hint" style="margin:4px 0 0">' + sub + '</div>' : '') + '</li>';
-    };
-    var rows = '';
-    if (mine.length) {
-      var old = mine.slice().sort(function (x, y) { return String(x.date).localeCompare(String(y.date)); })[0];
-      var n0 = dayDiff(old.date);
-      rows += row('맡은 식사 마감 (' + mine.length + '건 처리요망)', late ? 'bad' : 'warn', '가장 오래된 것: ' + esc(TM.fmtDate(old.date)) + (old.place ? ' ' + esc(old.place) : '') + (n0 ? ' · ' + n0 + '일째' : ''));
-    }
-    rows += row('새 식사 기록하기', mine.length ? 'ghost' : '');
-    rows += row('확인 및 관리' + (pay ? ' (' + pay + '건 처리요망)' : ''), 'ghost');
-    var urgent = mine.length > 0 || pay > 0;
-    var tag = (mine.length ? '마감 전 ' + mine.length + '건' : '') + (mine.length && pay ? ' · ' : '') + (pay ? '입금 확인 ' + pay + '건' : '');
-    return '<details class="opt fold" id="org-box" style="margin:0 0 14px"' + (urgent || S.orgOpen ? ' open' : '') + '><summary>총무로서의 역할' + (tag ? ' (' + tag + ')' : '') + '</summary>' +
-      '<div class="card" style="margin-top:6px"><ul class="list" style="margin:0">' + rows + '</ul></div></details>';
-  }
-
   function topupCard(d, me) {
     var st = d.settings || {};
     var amt = S.tpAmt === null ? String(st.topup || 100000) : S.tpAmt;
@@ -478,6 +457,76 @@
   });
   renderInstall();
 
+  // ───────── 홈: 큰 카드 세 장 (개인정산 · 총무정산 · 장부 및 통계) ─────────
+  function viewFromHash() { var h = String(location.hash || '').replace('#', ''); return h === 'personal' || h === 'ledger' ? h : 'home'; }
+  function pill(text, cls) { return '<span class="pill ' + (cls || '') + '">' + text + '</span>'; }
+  function bigCard(tag, attrs, title, main, mainCls, lines, pills) {
+    return '<' + tag + ' class="home-card" ' + attrs + '><span class="hc-row"><span class="hc-title">' + title + '</span><span class="hc-go" aria-hidden="true">›</span></span>' +
+      '<span class="hc-main ' + (mainCls || '') + '">' + main + '</span>' +
+      (lines || []).map(function (l) { return '<span class="hc-sub">' + l + '</span>'; }).join('') +
+      ((pills || []).length ? '<span class="hc-pills">' + pills.join('') + '</span>' : '') + '</' + tag + '>';
+  }
+  function personalHomeCard(d, me) {
+    var st = d.settings || {};
+    var b = (d.balances || {})[me] || { balance: 0, projected: 0, pending: 0 };
+    var low = TM.lowFor(b, st), proj = TM.proj(b), left = TM.mealsLeft(proj, st);
+    var todo = todoList(d, me).length;
+    var pend = pendingItems(d, me).length;
+    var pills = [];
+    if (todo) pills.push(pill('확인할 식사 ' + todo + '건', 'warn'));
+    if (pend) pills.push(pill('입금 확인 대기 ' + pend + '건', ''));
+    if (d.contact && (d.contact[me] || '') !== 'ok') pills.push(pill(d.contact[me] === 'pending' ? '연락처 승인 대기' : '연락처 등록하기', ''));
+    var lines = [low ? (proj < 0 ? '잔액이 마이너스예요. 충전해 주세요' : '잔액이 얼마 안 남았어요. 충전해 주세요') : '충전은 아직 필요 없어요' + (left !== null ? ' (식사 약 ' + left + '번 분)' : '')];
+    return bigCard('button', 'type="button" data-act="go" data-v="personal"', '개인정산 <span class="count">' + esc(me) + '</span>', won(b.balance), b.balance < 0 || low ? 'bad' : '', lines, pills);
+  }
+  function orgHomeCard(d, me) {
+    var meals = (d.meals || []).filter(function (m) { return m.status === 'open' || m.status === 'closed' || m.status === 'disputed'; });
+    var mine = me ? meals.filter(function (m) { return m.organizer === me; }) : [];
+    var role = TM.store.get('orgRole') || '';
+    var canPay = role === 'admin' || role === 'payer';
+    var pay = canPay ? (d.topupReqs || []).length + (d.donations || []).filter(function (x) { return x.status === 'pending'; }).length : 0;
+    var late = mine.some(function (m) { return dayDiff(m.date) >= 3; });
+    var latest = meals.slice().sort(function (x, y) { return String(y.date).localeCompare(String(x.date)); })[0];
+    var main = meals.length ? '마감 전 식사 ' + meals.length + '건' : '마감 전 식사가 없어요';
+    var lines = [];
+    if (latest) lines.push('이번 식사 총무: <b>' + esc(latest.organizer || '미정') + '</b> · ' + esc(TM.fmtDate(latest.date)) + (latest.place ? ' ' + esc(latest.place) : ''));
+    else lines.push('식사를 마치면 총무가 여기서 기록해요');
+    var pills = [];
+    if (mine.length) pills.push(pill('내가 맡은 식사 ' + mine.length + '건 마감 필요', late ? 'bad' : 'warn'));
+    if (pay) pills.push(pill('입금 확인 ' + pay + '건', 'warn'));
+    return bigCard('a', 'href="organizer.html"', '총무정산 <span class="count">총무·관리자용</span>', main, meals.length ? '' : 'muted', lines, pills);
+  }
+  function ledgerHomeCard(d) {
+    var fin = (d.meals || []).filter(function (m) { return m.status === 'confirmed'; }).sort(function (x, y) { return String(y.date).localeCompare(String(x.date)); });
+    var main = fin.length ? esc(TM.fmtDate(fin[0].date)) + (fin[0].place ? ' ' + esc(fin[0].place) : '') : '아직 기록이 없어요';
+    var lines = [];
+    if (fin.length) lines.push('최근 식사 ' + won(fin[0].total) + (fin[0].perPerson ? ' · 1인 ' + won(fin[0].perPerson) : ''));
+    lines.push('식사 장부와 통계 순위를 볼 수 있어요');
+    return bigCard('button', 'type="button" data-act="go" data-v="ledger"', '장부 및 통계', main, 'sm', lines, []);
+  }
+  function homeView(d, me) {
+    return noticeCard(d) + todoBox(d, me) + donPromptCard(d, me) + personalHomeCard(d, me) + orgHomeCard(d, me) + ledgerHomeCard(d);
+  }
+  function backBar(title) {
+    return '<div class="view-head"><button type="button" class="btn ghost sm" data-act="go" data-v="home">← 홈</button><h2 class="view-title">' + title + '</h2></div>';
+  }
+  function personalView(d, me) {
+    return backBar('개인정산') + donPromptCard(d, me) + meCard(d, me) + topupCard(d, me) + newsCard(d) + donateCard(d, me) + contactCard(d, me);
+  }
+  function ledgerView(d) {
+    var fin = (d.meals || []).filter(function (m) { return m.status === 'confirmed'; }).sort(function (x, y) { return String(y.date).localeCompare(String(x.date)); });
+    var ym = new Date().getFullYear() + '-' + ('0' + (new Date().getMonth() + 1)).slice(-2);
+    var thisMonth = fin.filter(function (m) { return String(m.date).slice(0, 7) === ym; }).length;
+    var recent = fin.slice(0, 3).map(function (m) { return '<li><div class="who">' + esc(TM.fmtDate(m.date)) + (m.place ? ' · ' + esc(m.place) : '') + '</div><div class="right"><span class="amt">' + won(m.total) + '</span></div></li>'; }).join('');
+    return backBar('장부 및 통계') +
+      '<div class="card"><h2>식사 장부</h2><p class="hint" style="margin:0 0 8px">누가 얼마 썼는지, 지난 식사 내역을 볼 수 있어요.</p>' +
+      (recent ? '<ul class="list" style="margin:0 0 10px">' + recent + '</ul>' : '<p class="hint" style="margin:0 0 10px">아직 확정된 식사가 없어요.</p>') +
+      '<a class="btn ghost" style="display:block;text-align:center;text-decoration:none" href="ledger.html">식사 장부 보기</a></div>' +
+      '<div class="card"><h2>통계</h2><p class="hint" style="margin:0 0 8px">누가 가장 자주 나왔는지, 누가 많이 쐈는지 순위를 볼 수 있어요.</p>' +
+      '<p class="hint" style="margin:0 0 10px">확정된 식사 ' + fin.length + '번 · 이번 달 ' + thisMonth + '번</p>' +
+      '<a class="btn ghost" style="display:block;text-align:center;text-decoration:none" href="stats.html">🏆 통계 보기</a></div>';
+  }
+
   function render() {
     var d = S.data;
     if (!d) {
@@ -489,13 +538,15 @@
     }
     var me = TM.store.get('name');
     if (!me || (d.members || []).indexOf(me) < 0) {
-      if (!(d.members || []).length && !(d.invited || []).length) { setRest(true); el.innerHTML = orgCard(d, null); return; } // 명단이 아직 비어 있으면(처음 설치) 총무 페이지로 갈 수 있게 열어 둬요
+      if (!(d.members || []).length && !(d.invited || []).length) { setRest(true); el.innerHTML = orgHomeCard(d, null); return; } // 명단이 아직 비어 있으면(처음 설치) 총무 페이지로 갈 수 있게 열어 둬요
       setRest(false);
       el.innerHTML = gateCard(d);
       return;
     }
     setRest(true);
-    el.innerHTML = (S.stale ? '<p class="hint" style="margin:0 0 6px;text-align:center">최신 내용으로 바꾸는 중…</p>' : '') + noticeCard(d) + meCard(d, me) + donPromptCard(d, me) + orgCard(d, me) + topupCard(d, me) + donateCard(d, me) + histCard(d, me) + contactCard(d, me);
+    S.view = viewFromHash();
+    el.innerHTML = (S.stale ? '<p class="hint" style="margin:0 0 6px;text-align:center">최신 내용으로 바꾸는 중…</p>' : '') +
+      (S.view === 'personal' ? personalView(d, me) : S.view === 'ledger' ? ledgerView(d) : homeView(d, me));
   }
 
   function load() {
@@ -523,6 +574,14 @@
     if (!b) return;
     e.preventDefault();
     var act = b.getAttribute('data-act');
+    if (act === 'go') {
+      var gv = b.getAttribute('data-v');
+      var want = gv === 'personal' || gv === 'ledger' ? '#' + gv : '';
+      if (want === '' && S.view !== 'home' && window.history.length > 1 && S.pushed) { S.pushed = false; history.back(); return; }
+      S.pushed = want !== '';
+      if (want) location.hash = want; else { location.hash = ''; }
+      return;
+    }
     if (act === 'news-x') {
       var nid = b.getAttribute('data-id'), nh = newsHidden();
       if (nh.indexOf(nid) < 0) nh.push(nid);
@@ -702,6 +761,7 @@
 
   el.addEventListener('toggle', function (e) { if (!e.target) return; if (e.target.id === 'don-box') S.donOpen = e.target.open; else if (e.target.id === 'tp-box') S.tpOpen = e.target.open; else if (e.target.id === 'org-box') S.orgOpen = e.target.open; }, true);
 
+  window.addEventListener('hashchange', function () { S.view = viewFromHash(); render(); window.scrollTo(0, 0); });
   render();
   load();
   TM.poll(load, 60000);
