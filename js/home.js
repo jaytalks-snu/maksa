@@ -181,7 +181,7 @@
     if (H.rows.length > 30 && !S.histAll) h += '<div class="btn-row"><button class="btn ghost" data-act="hist-all">전체 보기 (' + H.rows.length + '건)</button></div>';
     return h + histClose() + '</div>';
   }
-  function histClose() { return '<p class="footer-links" style="margin:10px 0 0"><a href="#" data-act="go" data-v="personal">← 개인정산으로</a></p>'; }
+  function histClose() { return ''; }
 
   // ───────── 공지 ─────────
   // 관리자·결제 담당이 올린 공지 한 건을 앱 홈 맨 위에 보여요. 표시 기간이 지나거나 내리면 서버가 알아서 빼요.
@@ -268,18 +268,7 @@
     if (due.length) {
       h += '<div class="banner ok" style="margin:10px 0 0">내가 본인 카드로 먼저 낸 식사 ' + due.length + '건, 모임통장에서 <b>' + won(due.reduce(function (t, m) { return t + m.payerAmt; }, 0)) + '</b>을 돌려받을 예정이에요.</div>';
     }
-    // 최근 거래내역 3줄과 전체 보기 버튼
-    var H = buildHistory(d, me), rec = H.rows.slice(0, 3);
-    h += '<div class="hist-sep"><h3 class="sub-h">최근 거래내역</h3>' + (rec.length
-      ? '<ul class="list" style="margin:0">' + rec.map(function (e) {
-          var title = e.kind === 'topup' ? (e.amt >= 0 ? '충전' : '환급') : '식사' + (e.place ? ' · ' + esc(e.place) : '');
-          return '<li style="display:block"><div class="stat-line"><div class="who">' + title + '<div class="hint" style="margin:0;font-weight:400">' + esc(TM.fmtDate(e.date)) + '</div></div>' +
-            '<div class="right"><span class="amt" style="' + (e.amt < 0 ? '' : 'color:var(--ok)') + '">' + (e.amt >= 0 ? '+' : '−') + won(Math.abs(e.amt)) + '</span></div></div></li>';
-        }).join('') + '</ul>'
-      : '<p class="hint" style="margin:0">아직 기록이 없어요.</p>') +
-      (H.waiting.length ? '<p class="hint" style="margin:6px 0 0">확정 대기 식사 ' + H.waiting.length + '건은 확정되면 여기에 나와요.</p>' : '') +
-      '<div class="btn-row"><button class="btn ghost" data-act="go" data-v="history">전체 거래내역 보기 ›</button></div></div>';
-    return h + personalFooter(d, me) + '</div>';
+    return h + '</div>';
   }
   // 내 현황 카드 맨 아래: 이름 바꾸기 안내
   function personalFooter(d, me) {
@@ -486,7 +475,7 @@
   renderInstall();
 
   // ───────── 홈: 큰 카드 세 장 (개인정산 · 총무정산 · 장부 및 통계) ─────────
-  function viewFromHash() { var h = String(location.hash || '').replace('#', ''); return /^(personal|ledger|history|topup|donate)$/.test(h) ? h : 'home'; }
+  function viewFromHash() { var h = String(location.hash || '').replace('#', ''); return /^(personal|ledger|history|status|contact|topup|donate)$/.test(h) ? (h === 'history' ? 'status' : h) : 'home'; }
   function pill(text, cls) { return '<span class="pill ' + (cls || '') + '">' + text + '</span>'; }
   function bigCard(tag, attrs, title, main, mainCls, lines, pills) {
     return '<' + tag + ' class="home-card" ' + attrs + '><span class="hc-row"><span class="hc-title">' + title + '</span><span class="hc-go" aria-hidden="true">›</span></span>' +
@@ -543,7 +532,27 @@
   }
   function backBar(title, to, toLabel) { return navRow(to, toLabel, 'top') + '<h2 class="view-title">' + title + '</h2>'; }
   function bottomBar(to, toLabel) { return navRow(to, toLabel, 'bottom'); }
-  // 개인정산 안의 큰 카드 세 장: 내 거래내역 · 충전하기 · 후원하기
+  // 개인정산 안의 큰 카드 세 장: 내 현황·거래내역 · 충전하기 · 후원하기
+  function statusHomeCard(d, me) {
+    var st = d.settings || {};
+    var b = (d.balances || {})[me] || { balance: 0, projected: 0, pending: 0 };
+    var low = TM.lowFor(b, st), proj = TM.proj(b), left = TM.mealsLeft(proj, st);
+    var H = buildHistory(d, me), last = H.rows[0];
+    var lines = [low ? (proj < 0 ? '잔액이 마이너스예요. 충전해 주세요' : '잔액이 얼마 안 남았어요. 충전해 주세요') : '충전은 아직 필요 없어요' + (left !== null ? ' (식사 약 ' + left + '번 분)' : '')];
+    if (last) lines.push('최근: ' + esc(TM.fmtDate(last.date)) + ' ' + (last.kind === 'topup' ? (last.amt >= 0 ? '충전' : '환급') : '식사') + ' ' + (last.amt >= 0 ? '+' : '−') + won(Math.abs(last.amt)));
+    else lines.push('아직 충전과 식사 기록이 없어요');
+    var pills = [];
+    if (H.waiting.length) pills.push(pill('확정 대기 식사 ' + H.waiting.length + '건', ''));
+    var due = (d.meals || []).filter(function (m) { return m.payer === me && !m.payerDone && (m.status === 'closed' || m.status === 'confirmed' || m.status === 'disputed'); });
+    if (due.length) pills.push(pill('돌려받을 대납 ' + due.length + '건', 'warn'));
+    return bigCard('button', 'type="button" data-act="go" data-v="status"', '내 현황 · 거래내역 <span class="count">' + esc(me) + '</span>', won(b.balance), b.balance < 0 || low ? 'bad' : '', lines, pills);
+  }
+  function contactStrip(d, me) {
+    if (!d.contact) return '';
+    var st = d.contact[me] || '';
+    if (st === 'ok') return '';
+    return '<button type="button" class="home-strip" data-act="go" data-v="contact">' + (st === 'pending' ? '연락처 승인을 기다리고 있어요' : '연락처를 등록해 주세요') + ' <span aria-hidden="true">›</span></button>';
+  }
   function personalView(d, me) {
     var st = d.settings || {};
     var b = (d.balances || {})[me] || { balance: 0, projected: 0, pending: 0 };
@@ -552,12 +561,16 @@
     var dnPend = pendingItems(d, me).filter(function (x) { return x.kind === '후원'; }).length;
     var fund = d.fund || { donated: 0, balance: 0 };
     var recentDon = (d.donations || []).filter(function (x) { return x.status === 'confirmed'; })[0];
-    return backBar('개인정산') + donPromptCard(d, me) + meCard(d, me) +
+    return backBar('개인정산') + donPromptCard(d, me) + todoBox(d, me) + statusHomeCard(d, me) +
       bigCard('button', 'type="button" data-act="go" data-v="topup"', '충전하기', low || fresh ? (proj < 0 ? '충전이 필요해요 (마이너스)' : fresh ? '충전해 주세요' : '충전이 필요해요') : '충전은 아직 필요 없어요', low ? 'bad' : 'sm', [low || fresh ? '한 번에 ' + won(st.topup || 100000) + ' 정도를 권해요' : (left !== null ? '식사 약 ' + left + '번 분 남았어요' : '미리 충전하고 싶을 때 눌러 보세요')], tpPend ? [pill('입금 확인 대기 ' + tpPend + '건', '')] : []) +
       bigCard('button', 'type="button" data-act="go" data-v="donate"', '후원하기', fund.donated ? '후원금 ' + won(fund.donated) : '고마운 마음을 보태요', 'sm', [recentDon ? '최근 후원: ' + thanksText(recentDon).replace(/<[^>]+>/g, '') : '기분 좋을 때 가볍게 보태 주세요'], dnPend ? [pill('입금 확인 대기 ' + dnPend + '건', '')] : []) +
-      contactCard(d, me) + bottomBar('home');
+      contactStrip(d, me) + bottomBar('home');
   }
-  function historyView(d, me) { S.hist = true; return backBar('내 거래내역', 'personal', '개인정산') + '<div class="card">' + histCard(d, me) + '</div>' + bottomBar('personal', '개인정산'); }
+  function statusView(d, me) {
+    S.hist = true;
+    return backBar('내 현황 · 거래내역', 'personal', '개인정산') + donPromptCard(d, me) + meCard(d, me) + '<div class="card">' + histCard(d, me) + '</div>' + personalFooter(d, me) + bottomBar('personal', '개인정산');
+  }
+  function contactView(d, me) { return backBar('연락처 등록', 'personal', '개인정산') + (contactCard(d, me) || '<div class="card"><div class="banner ok" style="margin:0">등록을 마쳤어요. 고마워요!</div></div>') + bottomBar('personal', '개인정산'); }
   function topupView(d, me) { S.tpOpen = true; return backBar('충전하기', 'personal', '개인정산') + donPromptCard(d, me) + topupCard(d, me) + bottomBar('personal', '개인정산'); }
   function donateView(d, me) { S.donOpen = true; return backBar('후원하기', 'personal', '개인정산') + donPromptCard(d, me) + donateCard(d, me) + newsCard(d) + bottomBar('personal', '개인정산'); }
   function ledgerView(d) {
@@ -593,7 +606,7 @@
     setRest(true);
     S.view = viewFromHash();
     el.innerHTML = (S.stale ? '<p class="hint" style="margin:0 0 6px;text-align:center">최신 내용으로 바꾸는 중…</p>' : '') +
-      (S.view === 'personal' ? personalView(d, me) : S.view === 'history' ? historyView(d, me) : S.view === 'topup' ? topupView(d, me) : S.view === 'donate' ? donateView(d, me) : S.view === 'ledger' ? ledgerView(d) : homeView(d, me));
+      (S.view === 'personal' ? personalView(d, me) : S.view === 'status' ? statusView(d, me) : S.view === 'contact' ? contactView(d, me) : S.view === 'topup' ? topupView(d, me) : S.view === 'donate' ? donateView(d, me) : S.view === 'ledger' ? ledgerView(d) : homeView(d, me));
   }
 
   function load() {
