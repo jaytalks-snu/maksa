@@ -958,8 +958,8 @@
       '<div id="block-box"></div>' +
       '<div class="btn-row" style="margin-top:14px"><button class="btn" id="close-onsite-btn" data-act="close" data-onsite="1" disabled>현장 확인</button><button class="btn" id="close-btn" data-act="close" data-onsite="0" disabled>나중에 확인</button></div>' +
       '<p class="hint" id="close-hint" style="margin:6px 0 0"><b>현장 확인</b>: 여기 계신 분들이 영수증과 금액을 함께 봤다면 누르세요. 확인 요청 없이 바로 확정돼요. <b>나중에 확인</b>: 참석자에게 확인 요청이 가고, 이의가 없으면 대기시간이 지난 뒤 잔액에서 차감돼요. 둘 다 홈의 최근 식사에서 다시 열어 고칠 수 있어요.</p>' +
-      '<div class="btn-row" style="margin-top:14px"><button class="btn danger" data-act="cancel">이 식사 삭제</button></div>' +
-      '<p class="hint" style="margin:6px 0 0">잘못 시작했거나 시험 삼아 열어 본 식사라면 삭제하세요. 장부에 남지 않아요.</p></div>';
+      '<div class="btn-row" style="margin-top:14px"><button class="btn danger" data-act="cancel">이 식사 취소</button></div>' +
+      '<p class="hint" style="margin:6px 0 0">잘못 시작했거나 시험 삼아 열어 본 식사라면 취소하세요. 장부에 남지 않고 목록으로 돌아가요.</p></div>';
     return h;
   }
 
@@ -1160,7 +1160,12 @@
     try { if (inMealState()) history.back(); } catch (e) { /* ignore */ }
   }
   window.addEventListener('popstate', function () {
-    if (S.mode === 'meal') { S.mode = 'home'; render(); window.scrollTo(0, 0); }
+    if (S.mode === 'meal') {
+      var pm = active();
+      var blank = pm && pm.status === 'open' && !(pm.checkins || []).length && !attNames(pm).length && !UI.total && !UI.receipt && !pm.hasReceipt && !Number(pm.total);
+      S.mode = 'home'; render(); window.scrollTo(0, 0);
+      if (blank) { S.activeId = ''; TM.store.del('active'); run(pinPost('cancelMeal', { mealId: pm.id }), ''); }
+    }
   });
 
   function openMeal(id) {
@@ -1201,7 +1206,15 @@
         break;
       }
       case 'logout': leave(); break;
-      case 'home': S.mode = 'home'; render(); popMealState(); break;
+      case 'home': {
+        var hm = S.mode === 'meal' ? active() : null;
+        // 방금 시작해서 아무것도 입력하지 않은 식사는 나갈 때 저절로 취소해요 (빈 식사가 목록에 남지 않게)
+        if (hm && hm.status === 'open' && !(hm.checkins || []).length && !attNames(hm).length && !UI.total && !UI.receipt && !hm.hasReceipt && !Number(hm.total)) {
+          run(pinPost('cancelMeal', { mealId: hm.id }), '').then(function () { S.mode = 'home'; S.activeId = ''; TM.store.del('active'); render(); popMealState(); });
+          break;
+        }
+        S.mode = 'home'; render(); popMealState(); break;
+      }
       case 'open-meal': openMeal(b.getAttribute('data-id')); break;
 
       case 'create': {
@@ -1367,8 +1380,8 @@
         run(pinPost('reopenMeal', { mealId: m.id }), '다시 열었어요.');
         break;
       case 'cancel':
-        if (!confirm(m.status === 'open' ? '이 식사 기록을 삭제할까요? 입력한 내용은 사라지고 장부에도 남지 않아요.' : '이 식사를 삭제할까요? 장부에서 완전히 빠지고 되돌릴 수 없어요.')) return;
-        run(pinPost('cancelMeal', { mealId: m.id }), '삭제했어요.').then(function () {
+        if (!confirm(m.status === 'open' ? '이 식사 기록을 취소할까요? 입력한 내용은 사라지고 장부에도 남지 않아요.' : '이 식사를 삭제할까요? 장부에서 완전히 빠지고 되돌릴 수 없어요.')) return;
+        run(pinPost('cancelMeal', { mealId: m.id }), m.status === 'open' ? '취소했어요.' : '삭제했어요.').then(function () {
           S.mode = 'home'; S.activeId = ''; TM.store.del('active'); render(); popMealState();
         });
         break;
