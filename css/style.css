@@ -386,3 +386,5 @@ a { color: var(--court-2); }
 .view-title { margin: 0; font-size: 20px; }
 .hist-sep { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
 .sub-h { margin: 0 0 8px; font-size: 16px; }
+.card > .hist-sep:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+.card > .hist-sep:first-child > .sub-h { display: none; }
