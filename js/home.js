@@ -146,8 +146,8 @@
     var H = buildHistory(d, me);
     var okSum = H.topup - H.used === Number(b.balance || 0);
     h += '<div class="banner ' + (okSum ? 'ok' : 'warn') + '" style="margin:0 0 8px">' +
-      '충전 합계 ' + won(H.topup) + ' − 식사 합계 ' + won(H.used) + ' = <b>' + won(H.topup - H.used) + '</b>' +
-      (okSum ? ' (내 잔액과 같아요 ✓)' : ' · 내 잔액 ' + won(b.balance) + '과 달라요. 관리자에게 알려주세요.') + '</div>';
+      '충전 합계 ' + won(H.topup) + ' − 식사 합계 ' + won(H.used) +
+      (okSum ? ' · 내 잔액과 같아요 ✓' : ' = <b>' + won(H.topup - H.used) + '</b> · 내 잔액 ' + won(b.balance) + '과 달라요. 관리자에게 알려주세요.') + '</div>';
     h += '<p class="hint" style="margin:0 0 8px">' + (H.min < 0
       ? '마이너스였던 적이 있어요 (가장 낮았을 때 ' + won(H.min) + ').'
       : '한 번도 마이너스가 된 적이 없어요. 내 충전금은 내가 참석한 식사에만 쓰였어요.') + '</p>';
@@ -531,18 +531,13 @@
   function bottomBar(to, toLabel) { return navRow(to, toLabel, 'bottom'); }
   // 개인정산 안의 큰 카드 세 장: 내 현황·거래내역 · 충전하기 · 후원하기
   function statusHomeCard(d, me) {
-    var st = d.settings || {};
-    var b = (d.balances || {})[me] || { balance: 0, projected: 0, pending: 0 };
-    var low = TM.lowFor(b, st), proj = TM.proj(b), left = TM.mealsLeft(proj, st);
     var H = buildHistory(d, me), last = H.rows[0];
-    var lines = [low ? (proj < 0 ? '잔액이 마이너스예요. 충전해 주세요' : '잔액이 얼마 안 남았어요. 충전해 주세요') : '충전은 아직 필요 없어요' + (left !== null ? ' (식사 약 ' + left + '번 분)' : '')];
-    if (last) lines.push('최근: ' + esc(TM.fmtDate(last.date)) + ' ' + (last.kind === 'topup' ? (last.amt >= 0 ? '충전' : '환급') : '식사') + ' ' + (last.amt >= 0 ? '+' : '−') + won(Math.abs(last.amt)));
-    else lines.push('아직 충전과 식사 기록이 없어요');
+    var main = last ? esc(TM.fmtDate(last.date)) + ' ' + (last.kind === 'topup' ? (last.amt >= 0 ? '충전' : '환급') : '식사') + ' ' + (last.amt >= 0 ? '+' : '−') + won(Math.abs(last.amt)) : '아직 기록이 없어요';
     var pills = [];
     if (H.waiting.length) pills.push(pill('확정 대기 식사 ' + H.waiting.length + '건', ''));
     var due = (d.meals || []).filter(function (m) { return m.payer === me && !m.payerDone && (m.status === 'closed' || m.status === 'confirmed' || m.status === 'disputed'); });
     if (due.length) pills.push(pill('돌려받을 대납 ' + due.length + '건', 'warn'));
-    return bigCard('button', 'type="button" data-act="go" data-v="status"', '내 현황 · 거래내역 <span class="count">' + esc(me) + '</span>', won(b.balance), b.balance < 0 || low ? 'bad' : '', lines, pills);
+    return bigCard('button', 'type="button" data-act="go" data-v="status"', '내 현황 · 거래내역 <span class="count">' + esc(me) + '</span>', main, 'sm', ['잔액과 전체 거래내역을 볼 수 있어요'], pills);
   }
   function contactStrip(d, me) {
     if (!d.contact) return '';
