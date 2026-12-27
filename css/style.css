@@ -405,3 +405,10 @@ summary.acct-box::-webkit-details-marker { display: none; }
 .acct-more { padding: 10px 2px 0; }
 
 .home-strip { display: block; width: 100%; text-align: center; font: inherit; font-size: 14px; color: var(--ink); background: transparent; border: 1px dashed var(--line); border-radius: var(--radius); padding: 11px 14px; margin: 0 0 14px; cursor: pointer; }
+
+.home-card.static { cursor: default; }
+.home-card.static:active { transform: none; }
+.hc-btns { display: flex; gap: 8px; margin-top: 14px; }
+.hc-btns .btn { flex: 1; min-width: 0; padding: 12px 4px; font-size: 15px; }
+.btn.red { background: var(--bad); color: #fff; border: 1px solid var(--bad); }
+@media (prefers-color-scheme: dark) { .btn.red { color: #2b0b08; } }
