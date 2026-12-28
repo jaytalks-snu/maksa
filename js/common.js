@@ -216,6 +216,17 @@
 
   var DOW = ['일', '월', '화', '수', '목', '금', '토'];
 
+  // 후원 이유 문구: 파트너 최고·감사는 고른 이름을 문장으로 풀어 써요
+  TM.donTail = function (x) {
+    var r = String(x.reason || ''), t = String(x.thanks || '');
+    var m = r.match(/^(내 파트너 최고|감사)(?: · (.*))?$/);
+    var extra = m ? (m[2] || '') : r;
+    var head = '';
+    if (m && m[1] === '내 파트너 최고') head = t ? '내 파트너 ' + t + '님 최고' : '내 파트너 최고';
+    else if (m) head = t ? t + '님께 고마워요' : '모두에게 고마워요';
+    else if (t) head = t + '님께 고마워요';
+    return [head, extra].filter(Boolean).join(' · ');
+  };
   TM.fmtDate = function (ymd) {
     var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(ymd || '');
     if (!m) return ymd || '';
@@ -406,7 +417,7 @@
   // 홈 화면 앱은 닫아도 메모리에 남아 옛 화면을 그대로 보여줄 때가 있어요. 앱을 열거나 다시 켤 때마다 version.json 을 확인해서,
   // 지금 화면과 다르면 "새 버전이 있어요" 안내를 띄워요. 입력 중인 내용이 사라지지 않도록 저절로 새로고침하지는 않아요.
   // 업데이트할 때마다 version.json 의 v 와 아래 숫자를 같은 값으로 올려요.
-  TM.VERSION = '105';
+  TM.VERSION = '106';
   var lastCheck = 0;
   TM.checkVersion = function (force) {
     if (typeof document === 'undefined' || typeof fetch !== 'function') return Promise.resolve(false);

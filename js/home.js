@@ -5,7 +5,7 @@
   var el = document.getElementById('mine');
   if (!el) return;
   var esc = TM.esc, won = TM.won;
-  var S = { gateName: '', gateNew: false, gateNewName: '', data: null, err: '', busy: false, email: '', phone: '', editing: false, sending: false, hist: false, histAll: false, histOpen: {}, histPeriod: 'all', donAmt: '', donThanks: '', donReason: '', donOpen: false, donReq: null, tpAmt: null, tpOpen: false, orgOpen: false, tpReq: null };
+  var S = { gateName: '', gateNew: false, gateNewName: '', data: null, err: '', busy: false, email: '', phone: '', editing: false, sending: false, hist: false, histAll: false, histOpen: {}, histPeriod: 'all', donAmt: '', donThanks: '', donReason: '', donKind: '', donScore: '', donOpen: false, donReq: null, tpAmt: null, tpOpen: false, orgOpen: false, tpReq: null };
 
   // 처음 열었을 때(이 폰에 이름이 없을 때) 보이는 가입 화면: 이름을 고르고 연락처를 등록하면 앱이 열려요.
   // 이미 가입된 이름은 연락처를 바꾸지 않고 "이 이름이 나예요"로 이어서 쓸 수 있어요. (새 폰·홈 화면 앱·카톡 브라우저에서 다시 열 때)
@@ -234,7 +234,7 @@
     (d.donations || []).forEach(function (x) {
       if (x.status !== 'confirmed' || String(x.date) < cut) return;
       out.push({ id: 'd:' + x.id, date: String(x.date), at: String(x.confirmedAt || ''), icon: '💚',
-        text: esc(x.name) + '님이 후원해 주셨어요' + (x.thanks ? ' · ' + esc(x.thanks) + '님께 고마워요' : x.reason ? ' · ' + esc(x.reason) : '') });
+        text: esc(x.name) + '님이 후원해 주셨어요' + (TM.donTail(x) ? ' · ' + esc(TM.donTail(x)) : '') });
     });
     return out.filter(function (i) { return hid.indexOf(i.id) < 0; })
       .sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : a.at < b.at ? 1 : a.at > b.at ? -1 : 0; })
@@ -367,20 +367,25 @@
   }
 
   // ───────── 후원: 모임통장으로 보낸 뒤 기록하면, 결제 담당이 입금을 확인한 뒤에 공개돼요 ─────────
-  var DON_REASONS = ['우승 기념', '컨디션 좋아서', '고마워서', '그냥 기분 좋아서'];
-  var THANKS_REASON = '고마워서';
+  var DON_KINDS = [['win', '오늘 잘침'], ['partner', '파트너 최고'], ['thanks', '감사']];
+  function donPack() {
+    var head = S.donKind === 'win' ? '오늘 잘침' + (S.donScore.trim() ? ' (' + S.donScore.trim() + ')' : '') : S.donKind === 'partner' ? '내 파트너 최고' : S.donKind === 'thanks' ? '감사' : '';
+    var txt = S.donReason.trim();
+    return { reason: (head && txt ? head + ' · ' + txt : head || txt).slice(0, 100), thanks: S.donKind === 'partner' || S.donKind === 'thanks' ? S.donThanks : '' };
+  }
+  function donReset() { S.donAmt = ''; S.donReason = ''; S.donThanks = ''; S.donKind = ''; S.donScore = ''; }
   function donAccount(st) { var m = String(st.donateInfo || '').match(/\d{2,6}-\d{2,6}-\d{2,8}(-\d+)?/); return m ? m[0].replace(/-/g, '') : ''; }
   function donBank(st) { var m = String(st.donateInfo || '').match(/([가-힣A-Za-z]+)\s*\d{2,6}-\d{2,6}-\d{2,8}/); return m ? m[1] : '토스뱅크'; }
   function donDraft() { try { var j = JSON.parse(TM.store.get('donDraft') || 'null'); if (j && j.at && Date.now() - j.at < 6 * 3600 * 1000) return j; } catch (e) { /* 임시 기록이 깨졌으면 무시 */ } return null; }
   function setDraft(j) { if (j) TM.store.set('donDraft', JSON.stringify(j)); else TM.store.del('donDraft'); }
-  function thanksText(x) { return x.thanks ? esc(x.name) + '님 → ' + esc(x.thanks) + '님께 고마워요' : esc(x.name) + '님 → 모두에게 고마워요'; }
+  function thanksText(x) { return esc(x.name) + '님'; }
 
   // 토스에 다녀온 뒤 한 번만 묻는 카드: 보냈다면 [네] 한 번으로 기록돼요
   function donPromptCard(d, me) {
     var j = donDraft();
     if (!j || !j.left) return '';
     return '<div class="card"><div class="banner ok" style="margin:0"><b>방금 ' + won(j.amount) + '을 ' + (j.kind === '충전' ? '충전' : '후원') + '으로 보내셨나요?</b>' +
-      (j.thanks ? '<div class="hint" style="margin:4px 0 0">' + esc(j.thanks) + '님께 고마워요' + (j.reason ? ' · ' + esc(j.reason) : '') + '</div>' : (j.reason ? '<div class="hint" style="margin:4px 0 0">' + esc(j.reason) + '</div>' : '')) +
+      (TM.donTail(j) ? '<div class="hint" style="margin:4px 0 0">' + esc(TM.donTail(j)) + '</div>' : '') +
       '<div class="btn-row" style="margin:10px 0 0"><button class="btn" data-act="don-yes">네, 보냈어요</button><button class="btn ghost" data-act="don-no">아니요</button></div></div></div>';
   }
 
@@ -390,7 +395,7 @@
     if (!list.length) return '';
     return '<div class="card"><h2>최근 후원 <span class="count">고마워요</span></h2><ul class="list">' + list.map(function (x) {
       return '<li style="display:block"><div class="stat-line"><div class="who">' + thanksText(x) + '</div><div class="amt">' + won(x.amount) + '</div></div>' +
-        '<div class="stat-line"><span class="meta">' + esc(TM.fmtDate(x.date)) + (x.reason ? ' · ' + esc(x.reason) : '') + '</span></div></li>';
+        '<div class="stat-line"><span class="meta">' + esc(TM.fmtDate(x.date)) + (TM.donTail(x) ? ' · ' + esc(TM.donTail(x)) : '') + '</span></div></li>';
     }).join('') + '</ul><p class="footer-links" style="margin:8px 0 0"><a href="' + esc(TM.pageUrl('stats.html')) + '">전체 후원 내역 보기</a></p></div>';
   }
 
@@ -402,14 +407,16 @@
     h += pendingBox(d, me, '후원') + acctBox(st, '후원');
     h += '<label class="field" for="don-amount">후원 금액 (원)</label><input type="tel" id="don-amount" inputmode="numeric" placeholder="버튼을 누르면 올라가요" value="' + esc(S.donAmt) + '">' +
       '<div class="btn-row" style="margin:6px 0 0"><button class="btn sm ghost" data-act="don-add" data-v="10000">+1만 원</button><button class="btn sm ghost" data-act="don-add" data-v="5000">+5천 원</button><button class="btn sm ghost" data-act="don-clear">지우기</button></div>' +
-      '<label class="field">이유 (선택)</label><div class="btn-row" style="margin:0 0 6px">' + DON_REASONS.map(function (r) {
-        return '<button class="btn sm ' + (S.donReason === r ? '' : 'ghost') + '" data-act="don-reason" data-v="' + esc(r) + '">' + esc(r) + '</button>';
-      }).join('') + '</div><input type="text" id="don-reason" maxlength="100" placeholder="직접 쓰기 (선택)" value="' + esc(S.donReason) + '">' +
-      (S.donReason === THANKS_REASON
-        ? '<label class="field" for="don-thanks">누구에게 고마운가요?</label><select id="don-thanks"><option value="">모두에게</option>' +
-          (d.members || []).filter(function (n) { return n !== me; }).map(function (n) { return '<option value="' + esc(n) + '"' + (S.donThanks === n ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select>' +
-          '<p class="hint" style="margin:4px 0 0">그 분께 돈이 가는 것은 아니에요. 고마운 마음을 함께 남기는 거예요.</p>'
+      '<label class="field">이유 (선택)</label><div class="btn-row" style="margin:0 0 6px;flex-wrap:nowrap">' + DON_KINDS.map(function (k) {
+        return '<button class="btn sm ' + (S.donKind === k[0] ? '' : 'ghost') + '" data-act="don-kind" data-v="' + k[0] + '">' + esc(k[1]) + '</button>';
+      }).join('') + '</div>' +
+      (S.donKind === 'win' ? '<input type="text" id="don-score" maxlength="30" placeholder="오늘 성적 (선택) 예: 5승 1패" value="' + esc(S.donScore) + '" style="margin:0 0 6px">' : '') +
+      (S.donKind === 'partner' || S.donKind === 'thanks'
+        ? '<select id="don-thanks" style="margin:0 0 6px" aria-label="' + (S.donKind === 'partner' ? '파트너 선택' : '누구에게 감사하나요') + '"><option value="">' + (S.donKind === 'partner' ? '파트너 선택' : '모두에게') + '</option>' +
+          (d.members || []).filter(function (n) { return n !== me; }).map(function (n) { return '<option value="' + esc(n) + '"' + (S.donThanks === n ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join('') + '</select>'
         : '') +
+      '<input type="text" id="don-reason" maxlength="60" placeholder="직접 쓰기 (선택)" value="' + esc(S.donReason) + '">' +
+      '<p class="hint" style="margin:4px 0 0">이름을 고르는 것은 마음을 남기는 것이고, 그 분께 돈이 가지는 않아요.</p>' +
       sendButtons('후원') +
       '<p class="hint" style="margin:6px 0 0">보내고 돌아오면 "네, 보냈어요" 한 번이면 기록돼요.</p>' +
       '<p class="footer-links" style="margin:8px 0 0"><a href="#" data-act="donate">이미 보냈어요 · 기록만 하기</a></p></div></div>';
@@ -697,15 +704,15 @@
       var tcur = parseInt(String(S.tpAmt === null ? ((S.data.settings || {}).topup || 100000) : S.tpAmt).replace(/[^\d]/g, '') || '0', 10);
       S.tpAmt = act === 'tp-clear' ? '' : String(tcur + Number(b.getAttribute('data-v')));
       S.tpOpen = true; render();
-    } else if (act === 'don-reason') {
-      var rv = b.getAttribute('data-v'); S.donReason = S.donReason === rv ? '' : rv;
-      if (S.donReason !== THANKS_REASON) S.donThanks = '';
+    } else if (act === 'don-kind') {
+      var rv = b.getAttribute('data-v'); S.donKind = S.donKind === rv ? '' : rv;
+      S.donThanks = ''; if (S.donKind !== 'win') S.donScore = '';
       S.donOpen = true; render();
     } else if (act === 'don-go') {
       var gk = b.getAttribute('data-kind') === '충전' ? '충전' : '후원';
       var ga = parseInt(String(gk === '충전' ? (S.tpAmt === null ? ((S.data.settings || {}).topup || 100000) : S.tpAmt) : (S.donAmt || '')).replace(/[^\d]/g, '') || '0', 10);
       if (!(ga >= 1000)) { TM.toast((gk === '충전' ? '충전' : '후원') + ' 금액을 먼저 정해 주세요.', true); return; }
-      setDraft({ kind: gk, amount: ga, reason: gk === '후원' ? S.donReason : '', thanks: gk === '후원' && S.donReason === THANKS_REASON ? S.donThanks : '', reqId: (gk === '충전' ? 't' : 'd') + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), at: Date.now(), left: false });
+      setDraft({ kind: gk, amount: ga, reason: gk === '후원' ? donPack().reason : '', thanks: gk === '후원' ? donPack().thanks : '', reqId: (gk === '충전' ? 't' : 'd') + Date.now().toString(36) + Math.random().toString(36).slice(2, 8), at: Date.now(), left: false });
       var acct = donAccount((S.data || {}).settings || {});
       var copyOnly = b.getAttribute('data-app') === 'copy', kakao = b.getAttribute('data-app') === 'kakao', appName = kakao ? '카카오페이' : '토스';
       var opened = function () {
@@ -722,7 +729,7 @@
              : TM.post('donate', { name: dn, amount: dj.amount, reason: dj.reason || '', thanks: dj.thanks || '', reqId: dj.reqId })).then(function (r) {
         if (S.data) { if (isTop) S.data.topupReqs = r.topupReqs; else { S.data.donations = r.donations; S.data.fund = r.fund; } }
         setDraft(null);
-        if (isTop) { S.tpAmt = null; S.tpReq = null; } else { S.donAmt = ''; S.donReason = ''; S.donThanks = ''; }
+        if (isTop) { S.tpAmt = null; S.tpReq = null; } else { donReset(); }
         TM.toast(isTop ? '충전 신청을 기록했어요. 아래 버튼으로 결제 담당에게 확인을 부탁하세요.' : '후원을 기록했어요. 결제 담당이 입금을 확인하면 공개돼요. 고맙습니다!');
         render();
       }).catch(function (err) { TM.toast(err.message, true); b.disabled = false; b.textContent = '네, 보냈어요'; })
@@ -736,9 +743,9 @@
       if (!confirm(dme + '님이 ' + won(da) + '을 후원하신 것으로 기록할까요?\n모임통장으로 보내신 뒤에 눌러 주세요.')) return;
       if (!S.donReq) S.donReq = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
       S.sending = true; b.disabled = true; b.classList.add('busy-btn'); b.textContent = '기록하는 중…';
-      TM.post('donate', { name: dme, amount: da, reason: S.donReason, thanks: S.donReason === THANKS_REASON ? S.donThanks : '', reqId: S.donReq }).then(function (r) {
+      TM.post('donate', { name: dme, amount: da, reason: donPack().reason, thanks: donPack().thanks, reqId: S.donReq }).then(function (r) {
         if (S.data) { S.data.donations = r.donations; S.data.fund = r.fund; }
-        S.donAmt = ''; S.donReason = ''; S.donThanks = ''; S.donReq = null; S.donOpen = false;
+        donReset(); S.donReq = null; S.donOpen = false;
         TM.toast('후원을 기록했어요. 결제 담당이 입금을 확인하면 공개돼요.');
         render();
       }).catch(function (err) { TM.toast(err.message, true); b.disabled = false; b.textContent = '송금했어요 · 후원 기록'; })
@@ -818,6 +825,7 @@
     else if (e.target.id === 'tp-amount') { var td = e.target.value.replace(/[^\d]/g, ''); if (td !== e.target.value) e.target.value = td; S.tpAmt = td; }
     else if (e.target.id === 'don-amount') { var dd = e.target.value.replace(/[^\d]/g, ''); if (dd !== e.target.value) e.target.value = dd; S.donAmt = dd; }
     else if (e.target.id === 'don-reason') S.donReason = e.target.value;
+    else if (e.target.id === 'don-score') S.donScore = e.target.value;
   });
   el.addEventListener('change', function (e) { if (e.target.id === 'don-thanks') S.donThanks = e.target.value; });
   // 토스 등 다른 앱으로 나갔다 돌아오면, 보냈는지 한 번 물어요
