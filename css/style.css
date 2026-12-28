@@ -415,3 +415,7 @@ summary.acct-box::-webkit-details-marker { display: none; }
 .btn.red { background: var(--bad); color: #fff; border: 1px solid var(--bad); }
 @media (prefers-color-scheme: dark) { .btn.red { color: #2b0b08; } }
 #mine > .view-title:first-child, #app > .view-title:first-child { margin-top: 26px; }
+
+.new-bar { list-style: none; cursor: pointer; background: var(--wait-bg); border-radius: 12px; padding: 12px 14px; text-align: center; font-size: 16px; font-weight: 800; }
+.new-bar::-webkit-details-marker { display: none; }
+#new-box[open] > .new-bar { margin-bottom: 8px; }

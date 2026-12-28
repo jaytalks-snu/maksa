@@ -138,7 +138,7 @@
   function canTopup() { return isAdmin() || isPayer(); } // 충전 기록은 관리자와 결제 담당(입금을 확인하는 분)이 해요
 
   function loadContacts() {
-    // 결제 담당은 전원, 총무는 처리 중인 식사 참석자와 충전이 필요한 분의 전화·메일만 받아요(신청 내용은 안 받아요). 한 번 받으면 로그아웃 전까지 다시 받지 않아요.
+    // 총무·결제 담당은 등록이 끝난 전원의 전화·메일을 받아요(신청 내용은 안 받아요). 한 번 받으면 로그아웃 전까지 다시 받지 않아요.
     if (S.pin && !isAdmin()) { // 총무·결제 담당
       if (S.phones) return Promise.resolve();
       return TM.post('phones', { pin: S.pin }).then(function (r) {
@@ -620,8 +620,8 @@
     var all = unfinished();
     var mineUn = me ? all.filter(function (m) { return m.organizer === me; }) : [];
     h += mineCard(mineUn);
-    var newOpen = typeof UI.newOpen === 'boolean' ? UI.newOpen : !mineUn.length;
-    h += '<div class="card"><details id="new-box"' + (newOpen ? ' open' : '') + '><summary style="font-size:16px;font-weight:800;cursor:pointer;padding:2px 0">➕ 새 식사 기록하기</summary><div style="margin-top:8px">' +
+    var newOpen = !!UI.newOpen;
+    h += '<div class="card"><details id="new-box"' + (newOpen ? ' open' : '') + '><summary class="new-bar">➕ 새 식사 기록하기 <span class="car">' + (newOpen ? '▴' : '▾') + '</span></summary><div style="margin-top:8px">' +
       (me
         ? '<p class="hint" style="margin:0 0 8px">총무: <b>' + esc(me) + '</b> (나) · 시작하면 총무로 기록되고, 마감까지 책임져요.</p>'
         : '<label class="field" for="nm-org">내 이름 (식사를 시작하는 사람이 총무예요)</label><select id="nm-org"><option value="">이름 선택</option>' +
@@ -644,8 +644,7 @@
     var recent = d.meals.filter(function (m) { return isFinal(m); }).slice(0, 8);
     if (recent.length) {
       var rc = '<ul class="list">' + recent.map(mealRow).join('') + '</ul><p class="hint">눌러서 열면 다시 열기·삭제를 할 수 있어요.</p>';
-      h += canTopup() ? '<div class="card"><h2>최근 식사</h2>' + rc + '</div>'
-        : '<details class="opt fold"><summary>최근 식사 (고치기)</summary>' + rc + '</details>';
+      h += '<details class="opt fold"><summary>최근 식사 (고치기)</summary>' + rc + '</details>';
     }
 
     if (isAdmin()) h += auditCard();
@@ -1774,7 +1773,7 @@
     }
   });
 
-  app.addEventListener('toggle', function (e) { if (e.target && e.target.id === 'bal-box') UI.balOpen = e.target.open; if (e.target && e.target.id === 'roster-box') UI.rosterOpen = e.target.open; if (e.target && e.target.id === 'new-box') UI.newOpen = e.target.open; }, true);
+  app.addEventListener('toggle', function (e) { if (e.target && e.target.id === 'bal-box') UI.balOpen = e.target.open; if (e.target && e.target.id === 'roster-box') UI.rosterOpen = e.target.open; if (e.target && e.target.id === 'new-box') { UI.newOpen = e.target.open; var nc = e.target.querySelector('.car'); if (nc) nc.textContent = e.target.open ? '▴' : '▾'; } }, true);
 
   app.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' && e.target.id === 'pin') {
