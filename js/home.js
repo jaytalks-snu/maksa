@@ -341,8 +341,8 @@
     if (!num) return '<div class="acct-box"><div class="acct-holder">' + esc(info).replace(/\n/g, '<br>') + '</div></div>';
     var holder = (info.split(/예금주\s*:?\s*/)[1] || '').split('\n')[0].trim();
     if ((holder.match(/\)/g) || []).length > (holder.match(/\(/g) || []).length) holder = holder.replace(/\)\s*$/, '');
-    return '<details class="acct-det" id="acct-box"' + (S.acctOpen ? ' open' : '') + '><summary class="acct-box"><div class="acct-bank">' + esc(donBank(st)) + '</div><div class="acct-num">' + esc(num) + '</div>' + (holder ? '<div class="acct-holder">예금주 ' + esc(holder) + '</div>' : '') +
-      '<div class="acct-hint">눌러서 송금 방법 보기 <span class="car">' + (S.acctOpen ? '▴' : '▾') + '</span></div></summary>' +
+    return '<details class="acct-det" id="acct-box"' + (S.acctOpen ? ' open' : '') + '><summary class="acct-bar">🏦 모임통장 계좌 보기 <span class="car">' + (S.acctOpen ? '▴' : '▾') + '</span></summary>' +
+      '<div class="acct-box"><div class="acct-bank">' + esc(donBank(st)) + '</div><div class="acct-num">' + esc(num) + '</div>' + (holder ? '<div class="acct-holder">예금주 ' + esc(holder) + '</div>' : '') + '</div>' +
       '<div class="acct-more"><p class="hint" style="margin:0">' + SEND_HELP + (st.donateInfo ? '<br>' + esc(st.donateInfo).replace(/\n/g, '<br>') : '') + '</p></div></details>';
   }
   var SEND_HELP = '토스는 받는 계좌와 금액이 채워진 채로 열려요. 확인하고 직접 보내세요(안 채워지면 복사된 계좌를 붙여 넣으세요). 카카오페이는 계좌번호가 복사되고 앱으로 이동해요. 다른 은행 앱을 쓰시면 "계좌 복사"를 누르고 그 앱에서 붙여 넣으세요. 카카오페이에서 "연결할 수 없는 화면" 안내가 뜨면 확인을 누르고 송금 → 계좌송금에 붙여 넣으세요.';

@@ -400,8 +400,10 @@ a { color: var(--court-2); }
 summary.acct-box { list-style: none; cursor: pointer; }
 summary.acct-box::-webkit-details-marker { display: none; }
 .acct-det { margin: 0 0 12px; }
-.acct-det > summary.acct-box { margin: 0; }
-.acct-hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+.acct-bar { list-style: none; cursor: pointer; background: var(--wait-bg); border-radius: 12px; padding: 10px 14px; text-align: center; font-size: 14px; font-weight: 700; }
+.acct-bar::-webkit-details-marker { display: none; }
+.acct-det[open] > .acct-bar { margin-bottom: 8px; }
+.acct-det > .acct-box { margin: 0 0 8px; }
 .acct-more { padding: 10px 2px 0; }
 
 .home-strip { display: block; width: 100%; text-align: center; font: inherit; font-size: 14px; color: var(--ink); background: transparent; border: 1px dashed var(--line); border-radius: var(--radius); padding: 11px 14px; margin: 0 0 14px; cursor: pointer; }
