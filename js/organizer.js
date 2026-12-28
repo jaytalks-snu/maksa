@@ -621,7 +621,8 @@
     var all = unfinished();
     var mineUn = me ? all.filter(function (m) { return m.organizer === me; }) : [];
     h += mineCard(mineUn);
-    h += '<div class="card"><h2>새 식사 기록하기</h2>' +
+    var newOpen = typeof UI.newOpen === 'boolean' ? UI.newOpen : !mineUn.length;
+    h += '<div class="card"><details id="new-box"' + (newOpen ? ' open' : '') + '><summary style="font-size:16px;font-weight:800;cursor:pointer;padding:2px 0">➕ 새 식사 기록하기</summary><div style="margin-top:8px">' +
       (me
         ? '<p class="hint" style="margin:0 0 8px">총무: <b>' + esc(me) + '</b> (나) · 시작하면 총무로 기록되고, 마감까지 책임져요.</p>'
         : '<label class="field" for="nm-org">내 이름 (식사를 시작하는 사람이 총무예요)</label><select id="nm-org"><option value="">이름 선택</option>' +
@@ -630,7 +631,7 @@
       '<details class="opt" style="margin-top:8px"><summary>날짜·메모 바꾸기</summary>' +
       '<label class="field" for="nm-date">날짜</label><input type="date" id="nm-date" value="' + esc(nm.date) + '">' +
       '<label class="field" for="nm-memo">메모 (선택)</label><input type="text" id="nm-memo" maxlength="100" placeholder="예) 시월 정기모임" value="' + esc(nm.memo) + '"></details>' +
-      '<div class="btn-row"><button class="btn ball" data-act="create">식사 기록 시작</button></div></div>';
+      '<div class="btn-row"><button class="btn ball" data-act="create">식사 기록 시작</button></div></div></details></div>';
 
     h += donationCard();
     h += lateCard();
@@ -1774,7 +1775,7 @@
     }
   });
 
-  app.addEventListener('toggle', function (e) { if (e.target && e.target.id === 'bal-box') UI.balOpen = e.target.open; if (e.target && e.target.id === 'roster-box') UI.rosterOpen = e.target.open; }, true);
+  app.addEventListener('toggle', function (e) { if (e.target && e.target.id === 'bal-box') UI.balOpen = e.target.open; if (e.target && e.target.id === 'roster-box') UI.rosterOpen = e.target.open; if (e.target && e.target.id === 'new-box') UI.newOpen = e.target.open; }, true);
 
   app.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' && e.target.id === 'pin') {
