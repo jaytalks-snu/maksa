@@ -78,7 +78,7 @@
     var ev = [];
     (d.topups || []).forEach(function (t) {
       if (t.name !== me) return;
-      ev.push({ kind: 'topup', at: ts('', t.date), ord: 0, date: t.date, amt: Number(t.amount) || 0, memo: t.memo || '' });
+      ev.push({ kind: 'topup', fund: t.kind === '후원', at: ts('', t.date), ord: 0, date: t.date, amt: Number(t.amount) || 0, memo: t.memo || '' });
     });
     var waiting = [];
     (d.meals || []).forEach(function (m) {
@@ -92,13 +92,13 @@
       }
     });
     ev.sort(function (a, b) { return a.at - b.at || a.ord - b.ord; });
-    var bal = 0, min = 0, topup = 0, used = 0;
+    var bal = 0, min = 0, topup = 0, used = 0, fundIn = 0;
     ev.forEach(function (e) {
       bal += e.amt; e.bal = bal;
       if (bal < min) min = bal;
-      if (e.kind === 'topup') topup += e.amt; else used += -e.amt;
+      if (e.kind === 'topup') { topup += e.amt; if (e.fund) fundIn += e.amt; } else used += -e.amt;
     });
-    return { rows: ev.slice().reverse(), waiting: waiting, topup: topup, used: used, bal: bal, min: min };
+    return { rows: ev.slice().reverse(), waiting: waiting, topup: topup, fundIn: fundIn, used: used, bal: bal, min: min };
   }
 
 
@@ -124,15 +124,14 @@
   }
 
   // 쏜 금액·후원금 덕분에 내 몫이 얼마나 줄었는지(식사마다 (쏜 금액 + 후원금 사용) ÷ 같이 낸 사람 수), 그리고 내가 베푼 금액
-  function benefitOf(mealRows, d, key, inKey) {
+  function benefitOf(mealRows, d, key, inKey, fundTop) {
     var r = { treat: 0, fund: 0, gaveTreat: 0, gaveDon: 0 }, me = TM.store.get('name');
     mealRows.forEach(function (e) {
       var m = e.m || {}, n = (m.checkins || []).filter(function (c) { return c.amount !== null && c.amount !== undefined; }).length;
       if (!n) return;
       r.treat += (Number(m.treat) || 0) / n;
-      r.fund += (Number(m.fundUse) || 0) / n;
     });
-    r.treat = Math.round(r.treat); r.fund = Math.round(r.fund);
+    r.treat = Math.round(r.treat); r.fund = Math.round(Number(fundTop) || 0); // 후원금 덕분에 아낀 금액은 서버가 내 잔액에 넣은 후원금 입금액 그대로예요
     (d.meals || []).forEach(function (m) { if (m.status === 'confirmed' && m.treater === me && inKey(m.date)) r.gaveTreat += Number(m.treat) || 0; });
     (d.donations || []).forEach(function (x) { if (x.status === 'confirmed' && x.name === me && inKey(x.date)) r.gaveDon += Number(x.amount) || 0; });
     return r;
@@ -145,10 +144,11 @@
     var sel = rows.filter(function (e) { return !key || String(e.date || '').indexOf(key) === 0; });
     var meals = sel.filter(function (e) { return e.kind === 'meal'; });
     var used = meals.reduce(function (t, e) { return t - e.amt; }, 0);
-    var top = sel.filter(function (e) { return e.kind === 'topup'; }).reduce(function (t, e) { return t + e.amt; }, 0);
+    var top = sel.filter(function (e) { return e.kind === 'topup' && !e.fund; }).reduce(function (t, e) { return t + e.amt; }, 0);
+    var fundTop = sel.filter(function (e) { return e.kind === 'topup' && e.fund; }).reduce(function (t, e) { return t + e.amt; }, 0);
     var btn = function (k, label) { return '<button class="btn ' + (S.histPeriod === k ? '' : 'ghost ') + 'sm" data-act="hist-period" data-p="' + k + '">' + label + '</button>'; };
     var inKey = function (dt) { return !key || String(dt || '').indexOf(key) === 0; };
-    var bn = benefitOf(meals, d, key, inKey);
+    var bn = benefitOf(meals, d, key, inKey, fundTop);
     var extra = '';
     if (bn.treat + bn.fund >= 1) {
       extra += '<p class="hint" style="margin:6px 0 0">🎁 받은 혜택 약 <b>' + won(bn.treat + bn.fund) + '</b> (' + [bn.treat >= 1 ? '쏜 덕분에 ' + won(bn.treat) : '', bn.fund >= 1 ? '후원금 덕분에 ' + won(bn.fund) : ''].filter(Boolean).join(' · ') + ')</p>';
@@ -159,7 +159,7 @@
       extra += '<p class="hint" style="margin:6px 0 0"><a href="#" data-act="go" data-v="donate">고마운 마음은 후원하기에서 전할 수 있어요 ›</a></p>';
     }
     return '<div style="margin:0 0 10px"><div class="btn-row" style="margin:0 0 6px">' + btn('month', '이번 달') + btn('year', '올해') + btn('all', '전체') + '</div>' +
-      '<p class="hint" style="margin:0">참석 ' + meals.length + '번 · 식사비 ' + won(used) + (meals.length ? ' (한 번에 평균 ' + won(Math.round(used / meals.length)) + ')' : '') + ' · 충전 ' + won(top) + '</p>' + extra + '</div>';
+      '<p class="hint" style="margin:0">참석 ' + meals.length + '번 · 식사비 ' + won(used) + (meals.length ? ' (한 번에 평균 ' + won(Math.round(used / meals.length)) + ')' : '') + ' · 충전 ' + won(top) + (fundTop > 0 ? ' · 후원금 입금 ' + won(fundTop) : '') + '</p>' + extra + '</div>';
   }
 
   function histCard(d, me) {
@@ -172,7 +172,7 @@
     var H = buildHistory(d, me);
     var okSum = H.topup - H.used === Number(b.balance || 0);
     h += '<div class="banner ' + (okSum ? 'ok' : 'warn') + '" style="margin:0 0 8px">' +
-      '충전 합계 ' + won(H.topup) + ' − 식사 합계 ' + won(H.used) +
+      '충전 합계 ' + won(H.topup) + (H.fundIn > 0 ? '(후원금 ' + won(H.fundIn) + ' 포함)' : '') + ' − 식사 합계 ' + won(H.used) +
       (okSum ? ' · 내 잔액과 같아요 ✓' : ' = <b>' + won(H.topup - H.used) + '</b> · 내 잔액 ' + won(b.balance) + '과 달라요. 관리자에게 알려주세요.') + '</div>';
     h += '<p class="hint" style="margin:0 0 8px">' + (H.min < 0
       ? '마이너스였던 적이 있어요 (가장 낮았을 때 ' + won(H.min) + ').'
@@ -188,7 +188,7 @@
     h += '<ul class="list">' + rows.map(function (e) {
       var title, sub, open = false, tag = '', extra = '';
       if (e.kind === 'topup') {
-        title = e.amt >= 0 ? '충전' : '환급';
+        title = e.fund ? '후원금 입금' : e.amt >= 0 ? '충전' : '환급';
         sub = esc(TM.fmtDate(e.date)) + (e.memo ? ' · ' + esc(e.memo) : '');
       } else {
         var m = e.m;

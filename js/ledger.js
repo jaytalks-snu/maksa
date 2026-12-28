@@ -25,7 +25,7 @@
       });
     });
     (topups || []).forEach(function (t) {
-      if (!(t.amount > 0) || (period !== 'all' && String(t.date).slice(0, 7) !== period)) return;
+      if (t.kind === '후원' || !(t.amount > 0) || (period !== 'all' && String(t.date).slice(0, 7) !== period)) return;
       row(t.name).topups += 1;
     });
     var list = Object.keys(rows).map(function (k) { return rows[k]; })
@@ -89,7 +89,7 @@
     }).join('') + '</ul>' +
       '<p class="hint">확정된 식사만 차감돼요. 합계는 장부상 모임통장 잔액이에요.</p>';
 
-    var tops = (d.topups || []).slice(0, 10);
+    var tops = (d.topups || []).filter(function (t) { return t.kind !== '후원'; }).slice(0, 10); // 후원금 입금은 충전이 아니라서 뺐어요
     if (tops.length) {
       h += '<details class="meal"><summary><div class="t">충전·환급 기록</div><div class="s">최근 ' + tops.length + '건</div></summary><ul class="list">' +
         tops.map(function (t) {
@@ -100,6 +100,9 @@
     return h + '</div>';
   }
 
+  function fundGrant(mealId, name) {
+    return ((S.data && S.data.topups) || []).reduce(function (t, x) { return t + (x.kind === '후원' && x.mealId === mealId && x.name === name ? Number(x.amount) || 0 : 0); }, 0);
+  }
   function render() {
     var d = S.data;
     document.getElementById('group').textContent = d.group || '막사정산';
@@ -154,7 +157,9 @@
           '<div class="amt" style="font-weight:800">' + (m.treatAll ? '🎉 쏨' : won((m.pay !== undefined ? m.pay : m.total) + (m.treatFrom === 'balance' ? (m.treat || 0) : 0))) + '</div></summary>' +
           (TM.treatLine(m) || m.hasReceipt ? '<p class="hint" style="margin:8px 0 4px">' + (TM.treatLine(m) ? TM.treatLine(m) + ' · ' : '') + (m.hasReceipt ? '<a href="#" data-receipt="' + esc(m.id) + '">영수증 보기</a>' : '') + '</p>' : '') + '<ul class="list">' +
           m.checkins.map(function (c) {
+            var fg = fundGrant(m.id, c.name); // 이 식사에서 이 사람 잔액에 들어간 후원금
             return '<li class="' + (c.name === S.me ? 'me' : '') + '"><div class="who">' + esc(c.name) +
+              (fg > 0 && !m.treatAll ? '<div class="hint" style="margin:0;font-weight:400">후원금 −' + won(fg) + ' → 실제 ' + won(Math.max(0, (Number(c.amount) || 0) - fg)) + '</div>' : '') +
               '</div><div class="right"><span class="amt">' + (m.treatAll ? '차감 없음' : won(c.amount)) + '</span></div></li>';
           }).join('') + '</ul></details>';
       }).join('') + '</div>';
