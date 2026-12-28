@@ -161,17 +161,14 @@
 
   function load(opts) {
     var wantContacts = !(opts && opts.contacts === false) || !S.contacts;
-    return Promise.all([opts && opts.ledger ? opts.ledger : TM.get('ledger'), wantContacts ? loadContacts() : Promise.resolve()]).then(function (arr) {
+    var cp = wantContacts ? loadContacts() : Promise.resolve();
+    // 연락처는 화면을 그리는 데 꼭 필요하지 않아서, 처음 열 때는 기다리지 않고 도착하면 다시 그려요.
+    if (opts && opts.lazy) { cp.then(function () { if (!isEditing() && !UI.busy) render(); }).catch(function () {}); cp = Promise.resolve(); }
+    return Promise.all([opts && opts.ledger ? opts.ledger : TM.get('ledger'), cp]).then(function (arr) {
       var d = arr[0];
+      TM.ledgerCache.set(d);
       var firstLoad = !S.data;
       S.data = d;
-      // 총무가 받는 연락처는 '처리 중 식사 참석자' 범위라서, 새 식사가 확인 요청되거나 참석자가 바뀌면 다시 받아와요.
-      var rk = reachKey(d);
-      if (S.phonesKey === undefined) S.phonesKey = rk;
-      else if (rk !== S.phonesKey && S.pin && !isAdmin() && !isPayer()) {
-        S.phonesKey = rk; S.phones = null;
-        loadContacts().then(function () { if (!isEditing()) render(); });
-      }
       if (firstLoad) {
         var un = unfinished();
         var saved = TM.store.get('active');
@@ -1219,9 +1216,16 @@
         var who = myMember() || UI.newMeal.organizer;
         if (!who) { TM.toast('내 이름을 먼저 골라 주세요. 식사를 시작하는 사람이 총무예요.', true); return; }
         UI.newMeal.organizer = who;
-        run(pinPost('createMeal', UI.newMeal), '식사를 시작했어요.').then(function (res) {
-          if (res && res.meal) { UI.newMeal.place = ''; UI.newMeal.memo = ''; UI.newMeal.organizer = ''; UI.newMeal.orgTouched = false; openMeal(res.meal.id); }
-        });
+        // 속도: 서버가 돌려준 새 식사로 바로 화면을 열고, 최신 장부는 뒤에서 받아 맞춰요.
+        setBusy(true, '시작하는 중…');
+        pinPost('createMeal', UI.newMeal).then(function (res) {
+          if (!res || !res.meal) throw new Error('식사를 시작하지 못했어요. 다시 눌러 주세요.');
+          if (!S.data.meals.some(function (x) { return x.id === res.meal.id; })) S.data.meals.unshift(res.meal);
+          UI.newMeal.place = ''; UI.newMeal.memo = ''; UI.newMeal.organizer = ''; UI.newMeal.orgTouched = false; UI.newOpen = false;
+          TM.toast('식사를 시작했어요.');
+          openMeal(res.meal.id);
+          load({ contacts: false }).catch(function () {});
+        }).catch(function (err) { TM.toast(err.message, true); }).finally(function () { setBusy(false); });
         break;
       }
 
@@ -1816,9 +1820,11 @@
   function start() {
     try { if (inMealState()) history.replaceState({ tm: 'home' }, ''); } catch (e) { /* ignore */ } // 새로고침 뒤에는 목록에서 시작해요
     if (!S.pin) { render(); return; }
-    document.body.classList.add('working');
     var pre = TM.get('ledger'); pre.catch(function () {});
-    TM.post('verify', { pin: S.pin }).then(function (v) { S.role = v.role || 'admin'; TM.store.set('orgRole', S.role); }).then(function () { return load({ force: true, ledger: pre }); }).then(startPolling).then(function () { document.body.classList.remove('working'); }).catch(function (err) {
+    // 속도: 지난번 장부와 역할이 저장돼 있으면 먼저 그걸로 화면을 보여 주고, 새 장부는 뒤에서 받아 바꿔요.
+    var cached = TM.ledgerCache.get(), role0 = TM.store.get('orgRole');
+    if (cached && cached.meals && cached.members && role0) { S.role = role0; S.data = cached; render(); } else document.body.classList.add('working');
+    TM.post('verify', { pin: S.pin }).then(function (v) { S.role = v.role || 'admin'; TM.store.set('orgRole', S.role); }).then(function () { return load({ force: true, ledger: pre, lazy: true }); }).then(startPolling).then(function () { document.body.classList.remove('working'); }).catch(function (err) {
       document.body.classList.remove('working');
       if (/PIN/.test(err.message)) { logout(); return; } // 저장된 PIN이 바뀌었으면 다시 입력
       app.innerHTML = '<div class="card center"><div class="banner bad">' + esc(err.message) + '</div>' +
