@@ -123,6 +123,21 @@
     return h + '</div>';
   }
 
+  // 쏜 금액·후원금 덕분에 내 몫이 얼마나 줄었는지(식사마다 (쏜 금액 + 후원금 사용) ÷ 같이 낸 사람 수), 그리고 내가 베푼 금액
+  function benefitOf(mealRows, d, key, inKey) {
+    var r = { treat: 0, fund: 0, gaveTreat: 0, gaveDon: 0 }, me = TM.store.get('name');
+    mealRows.forEach(function (e) {
+      var m = e.m || {}, n = (m.checkins || []).filter(function (c) { return c.amount !== null && c.amount !== undefined; }).length;
+      if (!n) return;
+      r.treat += (Number(m.treat) || 0) / n;
+      r.fund += (Number(m.fundUse) || 0) / n;
+    });
+    r.treat = Math.round(r.treat); r.fund = Math.round(r.fund);
+    (d.meals || []).forEach(function (m) { if (m.status === 'confirmed' && m.treater === me && inKey(m.date)) r.gaveTreat += Number(m.treat) || 0; });
+    (d.donations || []).forEach(function (x) { if (x.status === 'confirmed' && x.name === me && inKey(x.date)) r.gaveDon += Number(x.amount) || 0; });
+    return r;
+  }
+
   // 기간별 요약: 내 것만 보여요 (이번 달 / 올해 / 전체)
   function periodBox(rows, d) {
     var now = String(d.serverNow || '').slice(0, 10) || new Date().toISOString().slice(0, 10);
@@ -132,8 +147,19 @@
     var used = meals.reduce(function (t, e) { return t - e.amt; }, 0);
     var top = sel.filter(function (e) { return e.kind === 'topup'; }).reduce(function (t, e) { return t + e.amt; }, 0);
     var btn = function (k, label) { return '<button class="btn ' + (S.histPeriod === k ? '' : 'ghost ') + 'sm" data-act="hist-period" data-p="' + k + '">' + label + '</button>'; };
+    var inKey = function (dt) { return !key || String(dt || '').indexOf(key) === 0; };
+    var bn = benefitOf(meals, d, key, inKey);
+    var extra = '';
+    if (bn.treat + bn.fund >= 1) {
+      extra += '<p class="hint" style="margin:6px 0 0">🎁 받은 혜택 약 <b>' + won(bn.treat + bn.fund) + '</b> (' + [bn.treat >= 1 ? '쏜 덕분에 ' + won(bn.treat) : '', bn.fund >= 1 ? '후원금 덕분에 ' + won(bn.fund) : ''].filter(Boolean).join(' · ') + ')</p>';
+    }
+    if (bn.gaveTreat + bn.gaveDon > 0) {
+      extra += '<p class="hint" style="margin:6px 0 0">🙏 내가 베푼 금액 <b>' + won(bn.gaveTreat + bn.gaveDon) + '</b> (' + [bn.gaveTreat ? '쏜 ' + won(bn.gaveTreat) : '', bn.gaveDon ? '후원 ' + won(bn.gaveDon) : ''].filter(Boolean).join(' · ') + ') · 고마워요!</p>';
+    } else if (bn.treat + bn.fund >= 1) {
+      extra += '<p class="hint" style="margin:6px 0 0"><a href="#" data-act="go" data-v="donate">고마운 마음은 후원하기에서 전할 수 있어요 ›</a></p>';
+    }
     return '<div style="margin:0 0 10px"><div class="btn-row" style="margin:0 0 6px">' + btn('month', '이번 달') + btn('year', '올해') + btn('all', '전체') + '</div>' +
-      '<p class="hint" style="margin:0">참석 ' + meals.length + '번 · 식사비 ' + won(used) + (meals.length ? ' (한 번에 평균 ' + won(Math.round(used / meals.length)) + ')' : '') + ' · 충전 ' + won(top) + '</p></div>';
+      '<p class="hint" style="margin:0">참석 ' + meals.length + '번 · 식사비 ' + won(used) + (meals.length ? ' (한 번에 평균 ' + won(Math.round(used / meals.length)) + ')' : '') + ' · 충전 ' + won(top) + '</p>' + extra + '</div>';
   }
 
   function histCard(d, me) {

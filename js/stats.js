@@ -19,10 +19,11 @@
 
   function computeStats(meals, period, donations) {
     var done = (meals || []).filter(function (m) { return m.status === 'confirmed' && inPeriod(m.date, period); });
-    var att = {}, treat = {}, org = {}, card = {}, plc = {}, noPlace = 0;
+    var att = {}, treat = {}, org = {}, card = {}, plc = {}, noPlace = 0, treatSum = 0, fundSum = 0;
     var total = 0, heads = 0;
     done.forEach(function (m) {
       total += Number(m.total) || 0;
+      treatSum += Number(m.treat) || 0; fundSum += Number(m.fundUse) || 0;
       heads += Number(m.count) || 0;
       var used = (m.pay !== undefined ? m.pay : m.total) + (m.treatFrom === 'balance' ? (m.treat || 0) : 0); // 모임통장 카드로 결제한 금액
       (m.checkins || []).forEach(function (c) { att[c.name] = (att[c.name] || 0) + 1; });
@@ -33,8 +34,8 @@
       var pn = String(m.place || '').replace(/\s+/g, ' ').trim();
       if (pn) { // 띄어쓰기·대소문자만 다른 이름은 같은 장소로 묶어요
         var pk = pn.replace(/\s+/g, '').toLowerCase();
-        var pr = plc[pk] || (plc[pk] = { name: pn, times: 0, sum: 0, last: '', forms: {} });
-        pr.times += 1; pr.sum += Number(m.total) || 0; pr.forms[pn] = (pr.forms[pn] || 0) + 1;
+        var pr = plc[pk] || (plc[pk] = { name: pn, times: 0, sum: 0, heads: 0, last: '', forms: {} });
+        pr.times += 1; pr.sum += Number(m.total) || 0; pr.heads += Number(m.count) || 0; pr.forms[pn] = (pr.forms[pn] || 0) + 1;
         if (String(m.date) > pr.last) { pr.last = String(m.date); pr.name = pn; }
       } else noPlace += 1;
       if (m.organizer) org[m.organizer] = (org[m.organizer] || 0) + 1;
@@ -66,7 +67,10 @@
       att: ranked(Object.keys(att).map(function (k) { return { name: k, v: att[k], pct: n ? Math.round(att[k] / n * 100) : 0 }; }), function (r) { return r.v; }),
       treat: ranked(Object.keys(treat).map(function (k) { return treat[k]; }), function (r) { return r.sum; }),
       noPlace: noPlace,
-      place: ranked(Object.keys(plc).map(function (k) { var r = plc[k]; r.avg = Math.round(r.sum / r.times); return r; }), function (r) { return r.times * 1e12 + r.sum; }),
+      treatSum: treatSum, fundSum: fundSum, giveSum: treatSum + fundSum,
+      givePct: total ? Math.round((treatSum + fundSum) / total * 100) : 0,
+      giveHead: heads ? Math.round((treatSum + fundSum) / heads) : 0,
+      place: ranked(Object.keys(plc).map(function (k) { var r = plc[k]; r.avg = Math.round(r.sum / r.times); r.avgHead = r.heads ? Math.round(r.sum / r.heads) : 0; return r; }), function (r) { return r.times * 1e12 + r.sum; }),
       org: ranked(Object.keys(org).map(function (k) { return { name: k, v: org[k] }; }), function (r) { return r.v; }),
       card: ranked(Object.keys(card).map(function (k) { return card[k]; }), function (r) { return r.times * 1e12 + r.sum; })
     };
@@ -139,6 +143,11 @@
       '<div><b>' + st.avgHeads + '명</b><small>식사당 평균 인원</small></div>' +
       '<div><b>' + won(st.perHead) + '</b><small>1인 1회 평균</small></div></div></div>';
 
+    if (st.mealCount && st.giveSum > 0) h += '<div class="card"><h2>🙌 베풂 덕분에</h2><div class="stat-grid">' +
+      '<div><b>' + won(st.treatSum) + '</b><small>쏜 금액</small></div>' +
+      '<div><b>' + won(st.fundSum) + '</b><small>후원금으로 낸 금액</small></div>' +
+      '<div><b>' + st.givePct + '%</b><small>식사비 중 베풂으로 낸 비율</small></div>' +
+      '<div><b>' + won(st.giveHead) + '</b><small>1인 1회 평균 아낀 금액</small></div></div></div>';
     if (st.mealCount) h += board('🎾 참석왕', st.att,
       function (r) { return r.v + '회'; },
       function (r) { return '전체 식사의 ' + r.pct + '%'; },
@@ -154,7 +163,7 @@
     if (st.mealCount) {
       h += board('🍽 자주 간 장소', st.place,
         function (r) { return r.times + '회'; },
-        function (r) { return '총 ' + won(r.sum) + ' · 1회 평균 ' + won(r.avg) + ' · 최근 ' + esc(TM.fmtDate(r.last)); },
+        function (r) { return '총 ' + won(r.sum) + ' · 1인 평균 ' + won(r.avgHead) + ' · 최근 ' + esc(TM.fmtDate(r.last)); },
         function (r) { return r.times; }, '아직 장소가 기록된 식사가 없어요.', '곳');
       if (st.noPlace) h += '<p class="hint center" style="margin-top:-6px">장소가 없는 예전 기록 ' + st.noPlace + '건은 빼고 셌어요.</p>';
     }
